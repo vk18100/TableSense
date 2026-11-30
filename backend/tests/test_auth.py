@@ -66,6 +66,10 @@ def test_auth_roles_and_ingest_key(tmp_path):
         {
             "DATABASE_URL": f"sqlite:///{tmp_path / 'auth.db'}",
             "AUTH_ENABLED": "true",
+            "SEED_USERS": "true",
+            "MANAGER_PASSWORD": "manager123",
+            "WAITER_PASSWORD": "waiter123",
+            "JWT_SECRET": "test-only-secret",
             "INGEST_API_KEY": "k123",
             "ALERT_CHECK_SECONDS": "3600",
         }
