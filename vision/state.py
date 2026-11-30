@@ -144,7 +144,7 @@ class TableStateMachine:
             # Report both increases and decreases in headcount.
             if (
                 self.state in OCCUPIED_LIKE
-                and self.people > self._last_people_sent
+                and self.people != self._last_people_sent
                 and t - self._last_count_sent_t
                 >= self.cfg.count_update_seconds
             ):
