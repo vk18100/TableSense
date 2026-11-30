@@ -1,9 +1,6 @@
-
 """Table state machine: noisy per-frame counts -> stable table states.
 
 States: FREE, OCCUPIED, EATING, NEEDS_CLEARING, READY.
-
-No AI libraries are imported here, so it is fully unit-testable.
 """
 
 from collections import deque
@@ -104,7 +101,12 @@ class TableStateMachine:
         p, d, prev = self.people, self.dishes, self.state
 
         if p > 0:
-            if prev == "EATING" or d:
+            # A new seating cycle must first become OCCUPIED. Dishes seen
+            # during the initial detection window must not skip that state.
+            # EATING is allowed only after OCCUPIED has been established.
+            if prev == "EATING":
+                return "EATING"
+            if prev == "OCCUPIED" and d:
                 return "EATING"
             return "OCCUPIED"
 
