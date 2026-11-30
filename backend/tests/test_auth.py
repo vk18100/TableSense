@@ -63,6 +63,12 @@ def test_auth_roles_and_ingest_key(tmp_path):
             )
             assert cleaning_event.status_code == 200, cleaning_event.text
 
+            unassigned_clean = c.post(
+                "/api/tables/T02/cleaned",
+                headers=hw,
+            )
+            assert unassigned_clean.status_code == 403
+
             assignment = c.post(
                 "/api/tables/T02/assign",
                 json={"waiter_username": "waiter"},
@@ -74,11 +80,12 @@ def test_auth_roles_and_ingest_key(tmp_path):
             t02 = next(t for t in snapshot["tables"] if t["table_id"] == "T02")
             assert t02["assigned_waiter"] == "waiter"
 
-            wrong_waiter = c.post(
-                "/api/tables/T02/cleaned",
-                headers={"Authorization": f"Bearer {m['token']}"},
-            )
-            assert wrong_waiter.status_code == 200, wrong_waiter.text
+            cleaned = c.post("/api/tables/T02/cleaned", headers=hw)
+            assert cleaned.status_code == 200, cleaned.text
+            snapshot = c.get("/api/tables", headers=hw).json()
+            t02 = next(t for t in snapshot["tables"] if t["table_id"] == "T02")
+            assert t02["state"] == "READY"
+            assert t02["assigned_waiter"] is None
 
             try:
                 with c.websocket_connect("/ws"):
