@@ -20,7 +20,7 @@ def run(m, seconds, people, dishes=False, t0=0.0, dt=1.0):
 
 def test_short_blip_does_not_change_state():
     m = TableStateMachine("T1")
-    evs, t = run(m, 8, people=2)          # < 15 s hold
+    evs, t = run(m, 8, people=2)
     assert evs == [] and m.state == "FREE"
 
 
@@ -31,11 +31,23 @@ def test_free_to_occupied_after_hold():
     assert 14 <= evs[0][0] <= 17
 
 
+def test_new_seating_with_dishes_still_announces_occupied_first():
+    m = TableStateMachine("T1")
+    evs, _ = run(m, 40, people=2, dishes=True)
+    transitions = [
+        state for i, (_, state) in enumerate(evs)
+        if i == 0 or state != evs[i - 1][1]
+    ]
+    assert transitions == ["OCCUPIED", "EATING"]
+    assert 14 <= evs[0][0] <= 17
+    assert 24 <= evs[1][0] <= 28
+
+
 def test_flicker_is_smoothed():
     m = TableStateMachine("T1")
     t, states = 0.0, []
     for i in range(60):
-        people = 2 if i % 4 else 0        # mostly present, occasional missed detection
+        people = 2 if i % 4 else 0
         e = m.update(t, people, False)
         if e:
             states.append(e["state"])
@@ -48,9 +60,8 @@ def test_full_cycle_with_dishes():
     seq = []
     e, t = run(m, 20, 3); seq += e
     e, t = run(m, 30, 3, dishes=True, t0=t); seq += e
-    e, t = run(m, 40, 0, dishes=True, t0=t); seq += e          # guests leave, dishes remain
-    e, t = run(m, 120, 0, dishes=False, t0=t); seq += e        # staff cleared
-    # Same-state events may carry headcount updates; assert only transitions.
+    e, t = run(m, 40, 0, dishes=True, t0=t); seq += e
+    e, t = run(m, 120, 0, dishes=False, t0=t); seq += e
     transitions = [
         state for i, (_, state) in enumerate(seq)
         if i == 0 or state != seq[i - 1][1]
@@ -61,7 +72,7 @@ def test_full_cycle_with_dishes():
 def test_eating_is_sticky_when_dishes_hidden():
     m = TableStateMachine("T1")
     run(m, 20, 2); run(m, 30, 2, True, t0=20)
-    evs, _ = run(m, 40, 2, False, t0=50)             # plates hidden behind people
+    evs, _ = run(m, 40, 2, False, t0=50)
     assert evs == [] and m.state == "EATING"
 
 
@@ -71,14 +82,15 @@ def test_min_dirty_time_even_without_dishes_seen():
     evs, t = run(m, 170, 0, False, t0=t)
     states = [s for _, s in evs]
     assert states == ["NEEDS_CLEARING", "READY"]
-    assert evs[1][0] - evs[0][0] >= 60              # not READY before min_dirty_seconds
+    assert evs[1][0] - evs[0][0] >= 60
 
 
 def test_headcount_update_event():
     m = TableStateMachine("T1")
     _, t = run(m, 20, 2)
     evs, _ = run(m, 30, 4, t0=t)
-    assert any(s == "OCCUPIED" for _, s in evs)      # re-sent with more people (same state)
+    assert any(s == "OCCUPIED" for _, s in evs)
+
 
 def test_headcount_decrease_event():
     m = TableStateMachine("T1")
@@ -93,7 +105,6 @@ def test_config_from_dict():
     assert c.hold_seconds["OCCUPIED"] == 3 and c.hold_seconds["READY"] == 30 and c.window_seconds == 2
 
 
-# ---------- zones + pipeline with a scripted fake detector ----------
 class FakeDet:
     def __init__(self, script):
         self.script, self.i = script, 0
@@ -102,13 +113,17 @@ class FakeDet:
         from vision.detect import Detections
         people, dishes = self.script(self.i)
         self.i += 1
-        return Detections(people=[(x, y, k, 0.9) for k, (x, y) in enumerate(people)],
-                          dishes=[(x, y, 0.9) for x, y in dishes])
+        return Detections(
+            people=[(x, y, k, 0.9) for k, (x, y) in enumerate(people)],
+            dishes=[(x, y, 0.9) for x, y in dishes]
+        )
 
 
-ZONES = Zones({"T01": [[0, 0], [100, 0], [100, 100], [0, 100]],
-               "T02": [[200, 0], [300, 0], [300, 100], [200, 100]],
-               "DOOR": [[0, 300], [100, 300], [100, 400], [0, 400]]})
+ZONES = Zones({
+    "T01": [[0, 0], [100, 0], [100, 100], [0, 100]],
+    "T02": [[200, 0], [300, 0], [300, 100], [200, 100]],
+    "DOOR": [[0, 300], [100, 300], [100, 400], [0, 400]]
+})
 
 
 def test_zones_count_and_rescale():
@@ -120,13 +135,13 @@ def test_zones_count_and_rescale():
 
 
 def test_pipeline_end_to_end():
-    def script(i):               # one frame = 1 s
+    def script(i):
         if i < 40:
-            return [(50, 50), (60, 60)], []                    # T01 occupied
+            return [(50, 50), (60, 60)], []
         if i < 80:
-            return [(50, 50), (60, 60)], [(55, 55)]            # eating
+            return [(50, 50), (60, 60)], [(55, 55)]
         if i < 140:
-            return [(50, 350)], [(55, 55)]                     # guests gone, one person waiting at door
+            return [(50, 350)], [(55, 55)]
         return [], []
     pipe = Pipeline(FakeDet(script), ZONES)
     out = []
@@ -134,7 +149,6 @@ def test_pipeline_end_to_end():
         for ev in pipe.process(None, float(i)):
             out.append((ev["table_id"], ev["state"]))
     t1 = [s for tid, s in out if tid == "T01"]
-    # Headcount changes can emit repeated EATING events without a state change.
     transitions = [
         state for i, state in enumerate(t1)
         if i == 0 or state != t1[i - 1]
