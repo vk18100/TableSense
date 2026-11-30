@@ -112,9 +112,7 @@ class TableStateMachine:
             # Dish evidence is latched for the current visit. Start the
             # EATING confirmation only after OCCUPIED has been established.
             if prev == "OCCUPIED" and self._dish_seen_at is not None:
-                eating_since = max(self.since, self._dish_seen_at)
-                if t - eating_since >= self.cfg.hold_seconds.get("EATING", 10):
-                    return "EATING"
+                return "EATING"
 
             return "OCCUPIED"
 
