@@ -50,7 +50,12 @@ def test_full_cycle_with_dishes():
     e, t = run(m, 30, 3, dishes=True, t0=t); seq += e
     e, t = run(m, 40, 0, dishes=True, t0=t); seq += e          # guests leave, dishes remain
     e, t = run(m, 120, 0, dishes=False, t0=t); seq += e        # staff cleared
-    assert [s for _, s in seq] == ["OCCUPIED", "EATING", "NEEDS_CLEARING", "READY"]
+    # Same-state events may carry headcount updates; assert only transitions.
+    transitions = [
+        state for i, (_, state) in enumerate(seq)
+        if i == 0 or state != seq[i - 1][1]
+    ]
+    assert transitions == ["OCCUPIED", "EATING", "NEEDS_CLEARING", "READY"]
 
 
 def test_eating_is_sticky_when_dishes_hidden():
@@ -129,7 +134,12 @@ def test_pipeline_end_to_end():
         for ev in pipe.process(None, float(i)):
             out.append((ev["table_id"], ev["state"]))
     t1 = [s for tid, s in out if tid == "T01"]
-    assert t1[:3] == ["OCCUPIED", "EATING", "NEEDS_CLEARING"] and t1[-1] == "READY"
+    # Headcount changes can emit repeated EATING events without a state change.
+    transitions = [
+        state for i, state in enumerate(t1)
+        if i == 0 or state != t1[i - 1]
+    ]
+    assert transitions == ["OCCUPIED", "EATING", "NEEDS_CLEARING", "READY"]
     assert [s for tid, s in out if tid == "T02"] == []
     pipe2 = Pipeline(FakeDet(lambda i: ([(50, 350)], [])), ZONES)
     pipe2.process(None, 0.0)
