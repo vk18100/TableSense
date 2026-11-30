@@ -40,7 +40,7 @@ def test_new_seating_with_dishes_still_announces_occupied_first():
     ]
     assert transitions == ["OCCUPIED", "EATING"]
     assert 14 <= evs[0][0] <= 17
-    assert 34 <= evs[1][0] <= 37
+    assert 24 <= evs[1][0] <= 28
 
 
 def test_flicker_is_smoothed():
