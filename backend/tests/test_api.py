@@ -12,12 +12,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.db import Base, engine as db_engine
+from app.analytics import OFFSET
 from app.live import store, utcnow
 from app.alerts import engine as alerts
 
 
 @pytest.fixture()
 def client():
+    # Each API test starts with an empty database. Without this, old visits
+    # and table states leak between tests and can make analytics time ranges
+    # invalid or order-dependent.
+    Base.metadata.drop_all(db_engine)
+    alerts.reset()
     with TestClient(app) as c:
         yield c
 
@@ -29,7 +36,7 @@ def ev(table, state, minutes_ago=0, people=2, dishes=False):
 
 def test_health_and_layout(client):
     assert client.get("/api/health").json()["ok"]
-    assert len(client.get("/api/layout").json()["tables"]) == 8
+    assert len(client.get("/api/layout").json()["tables"]) == 6
 
 
 def test_event_updates_state(client):
@@ -84,7 +91,13 @@ def test_visits_and_dining_time(client):
 
 
 def test_bulk_and_hourly_and_staffing(client):
-    base = datetime.utcnow().replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=2)
+    # Construct the event at noon in the configured restaurant-local time zone.
+    base = (
+        (datetime.utcnow() + OFFSET)
+        .replace(hour=12, minute=0, second=0, microsecond=0)
+        - timedelta(days=2)
+        - OFFSET
+    )
     evs = []
     for i in range(4):
         tid = f"T0{i+1}"
@@ -109,8 +122,8 @@ def test_queue_and_settings(client):
 def test_websocket_gets_snapshot(client):
     with client.websocket_connect("/ws") as ws:
         msg = ws.receive_json()
-        assert msg["type"] == "tables" and len(msg["data"]) >= 8
+        assert msg["type"] == "tables" and len(msg["data"]) == 6
         ws.receive_json()   # alerts
-        client.post("/api/events", json=ev("T07", "OCCUPIED"))
+        client.post("/api/events", json=ev("T06", "OCCUPIED"))
         msg = ws.receive_json()
-        assert {t["table_id"]: t for t in msg["data"]}["T07"]["state"] == "OCCUPIED"
+        assert {t["table_id"]: t for t in msg["data"]}["T06"]["state"] == "OCCUPIED"
