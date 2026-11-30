@@ -12,10 +12,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.db import Base, engine as db_engine
+from app.db import Base, SessionLocal, engine as db_engine
 from app.analytics import OFFSET
-from app.live import store, utcnow
+from app.live import apply_event, store, utcnow
 from app.alerts import engine as alerts
+from app.models import CleaningAssignment
+from app.schemas import EventIn
 
 
 @pytest.fixture()
@@ -81,6 +83,28 @@ def test_needs_clearing_then_cleaned(client):
     t = {x["table_id"]: x for x in client.get("/api/tables").json()["tables"]}["T05"]
     assert t["state"] == "READY"
     db.close()
+
+
+def test_ready_event_clears_stale_cleaning_assignment(client):
+    client.post("/api/events", json=ev("T02", "NEEDS_CLEARING", people=0, dishes=True))
+    with SessionLocal() as db:
+        db.add(CleaningAssignment(table_id="T02", waiter_username="waiter"))
+        db.commit()
+
+    with SessionLocal() as db:
+        apply_event(
+            db,
+            EventIn(table_id="T02", state="READY", people_count=0),
+            live=True,
+        )
+        assert db.get(CleaningAssignment, "T02") is None
+
+    table = {
+        t["table_id"]: t
+        for t in client.get("/api/tables").json()["tables"]
+    }["T02"]
+    assert table["state"] == "READY"
+    assert table["assigned_waiter"] is None
 
 
 def test_visits_and_dining_time(client):
