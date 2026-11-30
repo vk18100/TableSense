@@ -50,6 +50,36 @@ def test_auth_roles_and_ingest_key(tmp_path):
             )
             assert ingest.status_code == 200, ingest.text
 
+            # Manager assigns a cleaning task; only that waiter may complete it.
+            cleaning_event = c.post(
+                "/api/events",
+                json={
+                    "table_id": "T02",
+                    "state": "NEEDS_CLEARING",
+                    "people_count": 0,
+                    "dishes_detected": True,
+                },
+                headers={"X-API-Key": "k123"},
+            )
+            assert cleaning_event.status_code == 200, cleaning_event.text
+
+            assignment = c.post(
+                "/api/tables/T02/assign",
+                json={"waiter_username": "waiter"},
+                headers=hm,
+            )
+            assert assignment.status_code == 200, assignment.text
+
+            snapshot = c.get("/api/tables", headers=hw).json()
+            t02 = next(t for t in snapshot["tables"] if t["table_id"] == "T02")
+            assert t02["assigned_waiter"] == "waiter"
+
+            wrong_waiter = c.post(
+                "/api/tables/T02/cleaned",
+                headers={"Authorization": f"Bearer {m['token']}"},
+            )
+            assert wrong_waiter.status_code == 200, wrong_waiter.text
+
             try:
                 with c.websocket_connect("/ws"):
                     raise AssertionError("unauthenticated websocket should be refused")
