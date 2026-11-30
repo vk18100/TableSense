@@ -225,6 +225,14 @@ def apply_event(
         if open_visit is not None:
             open_visit.end = ts
 
+    # A cleaning assignment is valid only while the table is NEEDS_CLEARING.
+    # Camera-generated READY/FREE (or a new occupied cycle) must not leave a
+    # stale waiter assignment attached to the next cleaning cycle.
+    if state != "NEEDS_CLEARING":
+        cleaning_assignment = db.get(CleaningAssignment, e.table_id)
+        if cleaning_assignment is not None:
+            db.delete(cleaning_assignment)
+
     if commit:
         db.commit()
     else:
@@ -233,26 +241,29 @@ def apply_event(
     # Update in-memory live state.
     if live:
         cur = store.tables.setdefault(e.table_id, store._blank())
-
-        changed = cur["state"] != state
+        previous_state = cur["state"]
+        changed = previous_state != state
 
         if changed:
             cur["since"] = ts
 
         if state in OCC_STATES:
-            if cur["visit_start"] is None:
-                cur["visit_start"] = ts
+            # A new dining visit begins after FREE/READY/NEEDS_CLEARING.
+            # Reset service and assignment metadata even if the previous
+            # visit_start timestamp remains in memory.
+            if previous_state not in OCC_STATES or cur["visit_start"] is None:
+                cur["visit_start"] = open_visit.start
                 cur["served"] = False
                 cur["assigned_waiter"] = None
                 cur["waiter_arrived_at"] = None
 
         elif state == "NEEDS_CLEARING":
-            # Preserve waiter information until the table is reset.
+            # Preserve the cleaning assignment until READY/FREE is received.
             # The customer dining visit has already ended in the database.
             pass
 
         else:
-            # Reset waiter information only after cleaning/reset.
+            # Reset waiter information when the table is clean or free.
             cur["visit_start"] = None
             cur["served"] = False
             cur["assigned_waiter"] = None
