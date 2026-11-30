@@ -23,10 +23,10 @@ def test_confirmed_dish_evidence_survives_temporary_occlusion():
     assert ("OCCUPIED" in [state for _, state in occupied])
 
     # Dish detection is confirmed in the smoothing window once.
-    feed(machine, 20, 1, people=2, dishes=True)
+    feed(machine, 20, 7, people=2, dishes=True)
 
     # The dish is then occluded/missed, but people remain seated.
-    later = feed(machine, 21, 20, people=2, dishes=False)
+    later = feed(machine, 27, 20, people=2, dishes=False)
 
     transitions = [
         state for i, (_, state) in enumerate(occupied + later)
@@ -39,18 +39,18 @@ def test_confirmed_dish_evidence_survives_temporary_occlusion():
 def test_dish_evidence_resets_after_guests_leave():
     machine = TableStateMachine("T01")
     feed(machine, 0, 20, people=2, dishes=False)
-    feed(machine, 20, 1, people=2, dishes=True)
-    feed(machine, 21, 20, people=2, dishes=False)
+    feed(machine, 20, 7, people=2, dishes=True)
+    feed(machine, 27, 20, people=2, dishes=False)
     assert machine.state == "EATING"
 
     # Guests leave; the table enters cleaning. A later visit must not inherit
     # dish evidence from the previous visit.
-    feed(machine, 41, 30, people=0, dishes=True)
+    feed(machine, 47, 30, people=0, dishes=True)
     assert machine.state == "NEEDS_CLEARING"
 
-    feed(machine, 71, 70, people=0, dishes=False)
+    feed(machine, 77, 70, people=0, dishes=False)
     assert machine.state == "READY"
 
-    feed(machine, 141, 20, people=2, dishes=False)
+    feed(machine, 147, 20, people=2, dishes=False)
     assert machine.state == "OCCUPIED"
     assert machine._dish_seen_at is None
