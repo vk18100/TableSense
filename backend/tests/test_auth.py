@@ -1,86 +1,85 @@
-import importlib
 import os
-import tempfile
-
-_tmp = tempfile.mkdtemp()
-os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/auth.db"
-os.environ["AUTH_ENABLED"] = "true"
-os.environ["INGEST_API_KEY"] = "k123"
-os.environ["ALERT_CHECK_SECONDS"] = "3600"
+import subprocess
+import sys
+import textwrap
 
 
-def test_auth_roles_and_ingest_key():
-    # Reload the complete dependency chain so every module uses the same
-    # temporary database engine, SQLAlchemy Base, and mapped model classes.
-    from app import config
-    importlib.reload(config)
+def test_auth_roles_and_ingest_key(tmp_path):
+    # Run in a fresh interpreter: the rest of the test suite may already have
+    # imported app modules, so in-process reloads can duplicate SQLAlchemy tables.
+    script = textwrap.dedent(
+        """
+        from fastapi.testclient import TestClient
+        from app.main import app
 
-    from app import db
-    importlib.reload(db)
+        with TestClient(app) as c:
+            assert c.get("/api/tables").status_code == 401
 
-    from app import models
-    importlib.reload(models)
+            waiter_response = c.post(
+                "/api/login",
+                json={"username": "waiter", "password": "waiter123"},
+            )
+            manager_response = c.post(
+                "/api/login",
+                json={"username": "manager", "password": "manager123"},
+            )
+            assert waiter_response.status_code == 200, waiter_response.text
+            assert manager_response.status_code == 200, manager_response.text
 
-    from app import live
-    importlib.reload(live)
+            w = waiter_response.json()
+            m = manager_response.json()
 
-    from app import alerts
-    importlib.reload(alerts)
+            assert c.post(
+                "/api/login",
+                json={"username": "waiter", "password": "bad"},
+            ).status_code == 401
 
-    from app import analytics
-    importlib.reload(analytics)
+            hw = {"Authorization": f"Bearer {w['token']}"}
+            hm = {"Authorization": f"Bearer {m['token']}"}
 
-    from app import security
-    importlib.reload(security)
+            assert c.get("/api/tables", headers=hw).status_code == 200
+            assert c.get("/api/analytics/hourly", headers=hw).status_code == 403
+            assert c.get("/api/analytics/hourly", headers=hm).status_code == 200
 
-    import app.main as main
-    importlib.reload(main)
+            event = {"table_id": "T01", "state": "OCCUPIED", "people_count": 1}
+            assert c.post("/api/events", json=event).status_code == 401
+            ingest = c.post(
+                "/api/events",
+                json=event,
+                headers={"X-API-Key": "k123"},
+            )
+            assert ingest.status_code == 200, ingest.text
 
-    from fastapi.testclient import TestClient
+            try:
+                with c.websocket_connect("/ws"):
+                    raise AssertionError("unauthenticated websocket should be refused")
+            except Exception:
+                pass
 
-    with TestClient(main.app) as c:
-        assert c.get("/api/tables").status_code == 401
+            with c.websocket_connect(f"/ws?token={m['token']}") as ws:
+                assert ws.receive_json()["type"] == "tables"
+        """
+    )
 
-        waiter_response = c.post(
-            "/api/login",
-            json={"username": "waiter", "password": "waiter123"},
-        )
-        manager_response = c.post(
-            "/api/login",
-            json={"username": "manager", "password": "manager123"},
-        )
+    env = os.environ.copy()
+    env.update(
+        {
+            "DATABASE_URL": f"sqlite:///{tmp_path / 'auth.db'}",
+            "AUTH_ENABLED": "true",
+            "INGEST_API_KEY": "k123",
+            "ALERT_CHECK_SECONDS": "3600",
+        }
+    )
 
-        assert waiter_response.status_code == 200, waiter_response.text
-        assert manager_response.status_code == 200, manager_response.text
-
-        w = waiter_response.json()
-        m = manager_response.json()
-
-        assert c.post(
-            "/api/login",
-            json={"username": "waiter", "password": "bad"},
-        ).status_code == 401
-
-        hw = {"Authorization": f"Bearer {w['token']}"}
-        hm = {"Authorization": f"Bearer {m['token']}"}
-
-        assert c.get("/api/tables", headers=hw).status_code == 200
-        assert c.get("/api/analytics/hourly", headers=hw).status_code == 403
-        assert c.get("/api/analytics/hourly", headers=hm).status_code == 200
-
-        ev = {"table_id": "T01", "state": "OCCUPIED", "people_count": 1}
-        assert c.post("/api/events", json=ev).status_code == 401
-        assert c.post(
-            "/api/events",
-            json=ev,
-            headers={"X-API-Key": "k123"},
-        ).status_code == 200
-
-        try:
-            with c.websocket_connect("/ws"):
-                assert False, "ws should be refused"
-        except Exception:
-            pass
-
-        with c.websocket_connect(f"/ws?token={m['token']}") as ws:
-            assert ws.receive_json()["type"] == "tables"
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=os.path.dirname(os.path.dirname(__file__)),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, (
+        f"Auth integration subprocess failed.\\n"
+        f"STDOUT:\\n{result.stdout}\\nSTDERR:\\n{result.stderr}"
+    )
