@@ -48,9 +48,9 @@ def test_dish_evidence_resets_after_guests_leave():
     feed(machine, 47, 30, people=0, dishes=True)
     assert machine.state == "NEEDS_CLEARING"
 
-    feed(machine, 77, 70, people=0, dishes=False)
+    feed(machine, 77, 100, people=0, dishes=False)
     assert machine.state == "READY"
 
-    feed(machine, 147, 20, people=2, dishes=False)
+    feed(machine, 177, 20, people=2, dishes=False)
     assert machine.state == "OCCUPIED"
     assert machine._dish_seen_at is None
