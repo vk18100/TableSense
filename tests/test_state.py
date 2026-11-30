@@ -75,6 +75,13 @@ def test_headcount_update_event():
     evs, _ = run(m, 30, 4, t0=t)
     assert any(s == "OCCUPIED" for _, s in evs)      # re-sent with more people (same state)
 
+def test_headcount_decrease_event():
+    m = TableStateMachine("T1")
+    _, t = run(m, 20, 4)
+    evs, _ = run(m, 30, 2, t0=t)
+    assert any(s == "OCCUPIED" for _, s in evs)
+    assert m.people == 2
+
 
 def test_config_from_dict():
     c = StateConfig.from_dict({"hold_seconds": {"OCCUPIED": 3}, "window_seconds": 2})
