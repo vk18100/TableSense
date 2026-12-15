@@ -1,30 +1,30 @@
-# All thresholds in ONE place. Tune these, not the code.
+
 camera_id: cam1
-process_fps: 3              # frames per second analysed (3 is plenty)
+process_fps: 3
 
 detector:
-  model: yolo11s.pt         # yolo11n.pt = faster, yolo11m.pt = more accurate. Your fine-tuned model works too.
-  person_conf: 0.35
+  model: yolo11s.pt
+  person_conf: 0.30
   dish_conf: 0.25
   imgsz: 960
-  person_anchor: bottom     # bottom = foot point (angled camera); center = overhead camera
-  device: null              # null = auto, "cpu", "cuda:0", "mps"
+  person_anchor: center
+  device: null
 
 state:
-  window_seconds: 5         # smooth counts over this window (median)
-  hold_seconds:             # a new state must last this long before it is announced
-    OCCUPIED: 15
-    EATING: 10
-    NEEDS_CLEARING: 20
-    READY: 30
-    FREE: 20
-  assume_dirty_after_guests: true   # guests left -> NEEDS_CLEARING even if no dishes were seen
-  min_dirty_seconds: 60             # stay NEEDS_CLEARING at least this long before READY
-  count_update_seconds: 10          # re-send when headcount changes (min gap)
-  empty_confirm_seconds: 10
-  min_person_samples: 2
+  window_seconds: 3
+
+  hold_seconds:
+    OCCUPIED: 5
+    EATING: 3
+    NEEDS_CLEARING: 8
+    READY: 5
+    FREE: 2
+
+  assume_dirty_after_guests: false
+  min_dirty_seconds: 15
+  count_update_seconds: 3
 
 publish:
-  heartbeat_seconds: 30     # queue count heartbeat
+  heartbeat_seconds: 5
   retry: 3
-  buffer_max: 500           # keep this many events if the API is down
+  buffer_max: 500

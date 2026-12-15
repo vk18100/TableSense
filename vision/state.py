@@ -117,11 +117,9 @@ class TableStateMachine:
             return "OCCUPIED"
 
         if prev in OCCUPIED_LIKE:
-            return (
-                "NEEDS_CLEARING"
-                if (d or self.cfg.assume_dirty_after_guests)
-                else "READY"
-            )
+            return "NEEDS_CLEARING"if (
+		d or self.cfg.assume_dirty_after_guests
+	    ) else "FREE"
 
         if prev == "NEEDS_CLEARING":
             if d or (t - self.since) < self.cfg.min_dirty_seconds:
