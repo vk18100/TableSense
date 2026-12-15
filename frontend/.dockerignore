@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+.git/
+.history/
+.vscode/
+.env
+.env.*
+*.log

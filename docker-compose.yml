@@ -1,33 +1,67 @@
-# One command for the whole web part:   docker compose up --build     ->  http://localhost:8080
-# (The vision/AI part runs on Vishal's machine or a GPU box and posts to this API.)
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
+
     environment:
       POSTGRES_USER: tablesense
-      POSTGRES_PASSWORD: tablesense
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: tablesense
-    volumes: [pgdata:/var/lib/postgresql/data]
+
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U tablesense"]
-      interval: 3s
-      timeout: 3s
+      test: ["CMD-SHELL", "pg_isready -U tablesense -d tablesense"]
+      interval: 5s
+      timeout: 5s
       retries: 20
 
   backend:
-    build: ./backend
-    env_file: [.env]
+    build:
+      context: ./backend
+
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
     environment:
-      DATABASE_URL: postgresql+psycopg://tablesense:tablesense@db:5432/tablesense
+      DATABASE_URL: postgresql+psycopg://tablesense:${POSTGRES_PASSWORD}@db:5432/tablesense
+
     depends_on:
-      db: { condition: service_healthy }
-    volumes: [backend-data:/app/data]
-    ports: ["8000:8000"]
+      db:
+        condition: service_healthy
+
+    volumes:
+      - backend-data:/app/data
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=5)"
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
 
   web:
-    build: ./frontend
-    depends_on: [backend]
-    ports: ["8080:80"]
+    build:
+      context: ./frontend
+
+    restart: unless-stopped
+
+    depends_on:
+      backend:
+        condition: service_healthy
+
+    ports:
+      - "8080:80"
 
 volumes:
   pgdata:
