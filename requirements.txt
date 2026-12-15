@@ -1,7 +1,7 @@
 # Everything except the heavy AI model libraries (see requirements-vision.txt for those).
 -r backend/requirements.txt
 shapely>=2.0
-pyyaml>=6.0
+pyyaml>=6.0.4
 numpy
 pandas
 scikit-learn
