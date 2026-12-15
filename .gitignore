@@ -1,34 +1,58 @@
-# Private environment configuration
-.env
-.env.*
-!.env.examplee
-# Private configuration
+# Environment variables and credentials
 .env
 .env.*
 !.env.example
+*.pem
+*.key
 
-# Editor history
-.history/
-.vscode/
-
-# Dependencies and cache
-node_modules/
+# Python environments
 .venv/
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Frontend dependencies and builds
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Local databases
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Local datasets and predictions
+/data/raw/
+/data/processed/
+/data/predictions/
+/backend/data/forecast.json
+
+# Downloaded YOLO weights
+/yolo11n.pt
+/yolo11s.pt
 
 # Local backups
-frontend-backup/
+/frontend-backup/
+*.bak
 
-# Dependencies
-node_modules/
-.venv/
-__pycache__/
-
-# Editor history
+# Editor configuration
 .history/
+.vscode/
+.idea/
 
-# Private configuration
-.env
-.env.*
-!.env.example
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
