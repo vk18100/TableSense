@@ -557,3 +557,47 @@ async def ws_endpoint(ws: WebSocket, token: str | None = None):
 
     finally:
         hub.disconnect(ws)
+
+# ---------- production frontend ----------
+
+from pathlib import Path
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+FRONTEND_DIST = (
+    Path(__file__).resolve().parents[2]
+    / "frontend"
+    / "dist"
+)
+
+if (FRONTEND_DIST / "index.html").is_file():
+
+    app.mount(
+        "/assets",
+        StaticFiles(directory=FRONTEND_DIST / "assets"),
+        name="frontend-assets",
+    )
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/{path:path}", include_in_schema=False)
+    async def serve_frontend(path: str = ""):
+
+        if path.split("/")[0] in {"api", "ws", "assets"}:
+            raise HTTPException(404, "Not found")
+
+        requested_file = (FRONTEND_DIST / path).resolve()
+
+        if not requested_file.is_relative_to(FRONTEND_DIST):
+            raise HTTPException(404, "Not found")
+
+        if requested_file.is_file():
+            return FileResponse(requested_file)
+
+        if Path(path).suffix:
+            raise HTTPException(404, "Not found")
+
+        return FileResponse(
+            FRONTEND_DIST / "index.html",
+            headers={"Cache-Control": "no-cache"},
+        )
+
