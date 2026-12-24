@@ -223,13 +223,15 @@ type IconName = keyof typeof icons;
 
 function Icon({
   name,
-  className = "h-5 w-5",
+  className = "",
 }: {
   name: IconName;
   className?: string;
 }) {
   return (
     <svg
+      width={20}
+      height={20}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -646,7 +648,7 @@ function WaiterTaskCard({
         {/* Authorized table operations */}
 
         {service && (
-          <div className="space-y-2">
+          <div className="flex flex-col gap-2">
 
             {!arrived ? (
               <ActionButton
@@ -1395,7 +1397,7 @@ export function Waiter() {
 
           <span className="rounded-full bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-600">
             {ready
-              ? `${visibleTables.length} tables`
+              ? `${visibleTables.length} ${visibleTables.length === 1 ? "table" : "tables"}`
               : "Loading"}
           </span>
 
