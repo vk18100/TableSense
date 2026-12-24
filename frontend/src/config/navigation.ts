@@ -3,6 +3,7 @@
 export type NavigationIcon =
   | "dashboard"
   | "floor"
+  | "camera"
   | "spatial"
   | "waiter"
   | "queue"
@@ -47,6 +48,13 @@ export const navigationGroups: NavigationGroup[] = [
         label: "Live Floor",
         path: "/floor",
         icon: "floor",
+        roles: ["manager"],
+      },
+      {
+        id: "cameras",
+        label: "Cameras",
+        path: "/cameras",
+        icon: "camera",
         roles: ["manager"],
       },
       {

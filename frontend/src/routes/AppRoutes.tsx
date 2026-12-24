@@ -33,6 +33,7 @@ const SpatialView = lazy(
 );
 
 const Analytics = lazy(() => import("../pages/Analytics"));
+const Cameras = lazy(() => import("../pages/management/Cameras"));
 const Settings = lazy(() => import("../pages/Settings"));
 const Waiter = lazy(() => import("../pages/Waiter"));
 const Queue = lazy(() => import("../pages/Queue"));
@@ -124,6 +125,8 @@ export function AppRoutes() {
                 />
 
                 <Route path="floor" element={<LiveFloor />} />
+
+                <Route path="cameras" element={<Cameras />} />
 
                 <Route path="spatial" element={<SpatialView />} />
 
