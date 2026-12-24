@@ -9,6 +9,8 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import JSON, String, select
 from sqlalchemy.exc import IntegrityError
@@ -19,7 +21,7 @@ from .alerts import hub, snapshot_message
 from .db import Base, SessionLocal, get_db
 from .live import apply_event, layout, store, utcnow
 from .schemas import EventIn
-from .security import require_role
+from .security import bearer_scheme, decode_token, require_role
 
 router = APIRouter()
 manager = require_role("manager")
@@ -121,12 +123,15 @@ def validate_mapping(mapping: Mapping):
 
 class Station:
     def __init__(self):
+        self.new_frame = asyncio.Event()
         self.socket = None
         self.sources = {}
         self.can_publish = False
         self.reset()
 
     def reset(self, camera=None, mode="stop", publish=False):
+        self.new_frame.set()
+        self.new_frame = asyncio.Event()
         self.revision = uuid4().hex
         self.active = camera.id if camera else None
         self.command = dict(revision=self.revision, mode=mode, publish=publish)
@@ -164,6 +169,8 @@ class Station:
                 raise ValueError("Expected a JPEG")
             self.frame = report.jpeg
             self.frame_at = monotonic()
+            self.new_frame.set()
+            self.new_frame = asyncio.Event()
         return self.command["publish"] and report.status == "detecting"
 
 
@@ -197,11 +204,50 @@ async def overview(response: Response, watch: str = "", db: Session = Depends(ge
         "can_publish": station.can_publish and bool(config.INGEST_API_KEY),
         "cameras": [dict(id=c.id, name=c.name, kind=c.kind, source=c.source,
                          mapping=c.mapping) for c in cameras],
-        "active": station.active, "mode": station.command["mode"],
+        "active": station.active, "mode": station.command["mode"], "revision": station.revision,
         "publishing": station.command["publish"], "status": station.status,
         "fps": station.fps, "counts": station.counts, "queue": station.queue,
         "jpeg": station.frame if watching else None,
     }
+
+
+async def preview_frames(revision: str, token: str):
+    """Wake all viewers on a new image. Slow readers skip superseded frames."""
+    check_at = monotonic() + 5
+    last = None
+    while station.revision == revision:
+        if monotonic() >= check_at:
+            user = await asyncio.to_thread(decode_token, token)
+            if not config.AUTH_ENABLED or not user or user["role"] != "manager":
+                return
+            check_at = monotonic() + 5
+        station.expire()
+        if station.revision != revision or station.status not in ("preview", "detecting"):
+            return
+        station.last_watch = monotonic()
+        changed = station.new_frame
+        if station.frame is not None and last != station.frame_at:
+            last = station.frame_at
+            yield station.frame + "\n"
+        try:
+            await asyncio.wait_for(changed.wait(), timeout=1)
+        except asyncio.TimeoutError:
+            pass
+
+
+@panel.get("/{camera_id}/preview")
+async def watch_preview(camera_id: str, credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
+    station.expire()
+    if not credentials:
+        raise HTTPException(401, "Login required.")
+    if station.active != camera_id or station.status not in ("preview", "detecting"):
+        raise HTTPException(409, "Camera is not streaming.")
+    return StreamingResponse(
+        preview_frames(station.revision, credentials.credentials),
+        media_type="text/plain",
+        headers={"Cache-Control": "private, no-store", "X-Accel-Buffering": "no",
+                 "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @panel.post("", status_code=201)
