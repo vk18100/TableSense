@@ -4,6 +4,7 @@ import { api } from "../../api";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import Modal from "../../components/ui/Modal";
+import { useCameraPreview } from "./useCameraPreview";
 import ZoneEditor, { type Mapping } from "./ZoneEditor";
 
 type Kind = "webcam" | "video" | "rtsp";
@@ -12,7 +13,7 @@ type Camera = { id: string; name: string; kind: Kind; source: string; mapping: M
 type Station = {
   configured: boolean; online: boolean; can_publish: boolean; local_demo: boolean;
   sources: Source[]; cameras: Camera[]; tables: string[];
-  active: string | null; mode: "preview" | "detect" | "stop"; status: string;
+  revision: string; active: string | null; mode: "preview" | "detect" | "stop"; status: string;
   publishing: boolean; fps: number; jpeg: string | null;
   counts: Record<string, number>; queue: number | null;
 };
@@ -52,6 +53,15 @@ export default function Cameras() {
   const [name, rename] = useState("");
   const [publish, setPublish] = useState(false);
 
+  const camera = data?.cameras.find(c => c.id === selected);
+  const active = !!camera && camera.id === data?.active;
+  const detecting = active && data?.mode === "detect";
+  const playing = active && !network && (data.status === "preview" || data.status === "detecting");
+  const stream = useCameraPreview(playing ? selected : "", data?.revision ?? "");
+  const streaming = !!stream.jpeg;
+  const jpeg = stream.jpeg ?? data?.jpeg;
+  const frame = playing && jpeg ? "data:image/jpeg;base64," + jpeg : "";
+
   useEffect(() => {
     let timer = 0;
     let stopped = false;
@@ -63,14 +73,15 @@ export default function Cameras() {
       const timeout = window.setTimeout(() => request.abort(), 10000);
       let delay = 2200;
       try {
-        const state = await api<Station>(base + "?watch=" + encodeURIComponent(selected), { signal: request.signal });
+        const url = streaming ? base : base + "?watch=" + encodeURIComponent(selected);
+        const state = await api<Station>(url, { signal: request.signal });
         if (stopped || request !== controller) return;
         setData(state);
         setNetwork("");
         if (state.cameras.length && !state.cameras.some(c => c.id === selected)) {
           select(state.active || state.cameras[0].id);
         }
-        if (state.active === selected) delay = 450;
+        if (state.active === selected) delay = streaming ? 850 : 450;
       } catch (err) {
         if (!stopped && request === controller) {
           setNetwork(message(err));
@@ -102,12 +113,8 @@ export default function Cameras() {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [selected, refresh]);
+  }, [selected, refresh, streaming]);
 
-  const camera = data?.cameras.find(c => c.id === selected);
-  const active = !!camera && camera.id === data?.active;
-  const detecting = active && data?.mode === "detect";
-  const frame = active && data?.jpeg && !network ? "data:image/jpeg;base64," + data.jpeg : "";
   const available = data?.sources.filter(s => !data.cameras.some(c => c.source === s.key)) ?? [];
   const online = data?.online && !network;
   const connected = online && data.sources.some(s => s.key === camera?.source);
@@ -171,7 +178,7 @@ export default function Cameras() {
             </Badge>}
           </div>
           <div className="relative mx-4 flex aspect-video min-h-[190px] flex-col items-center justify-center overflow-hidden rounded-xl bg-neutral-900 text-center text-white">
-            {frame && camera ? <img alt={camera.name + " preview"} src={frame} draggable={false} className="absolute inset-0 h-full w-full object-contain" /> :
+            {frame && camera ? <img alt={camera.name + " preview"} src={frame} onLoad={stream.onLoad} draggable={false} className="absolute inset-0 h-full w-full object-contain" /> :
               <div className="flex max-w-sm flex-col items-center gap-3 p-5 text-sm leading-relaxed text-neutral-300">
                 <CameraIcon />
                 {active ? messages[data.status] ?? "Waiting for a fresh frame…" :
@@ -187,7 +194,10 @@ export default function Cameras() {
             {preview && <Button variant="outline" disabled={busy} onClick={() => { setError(""); freeze(frame); setDialog("zones"); }}>Map zones</Button>}
             {preview && <Button disabled={busy || !mapped.length} onClick={() => { setError(""); setPublish(false); setDialog("start"); }}>Start detection</Button>}
             {detecting && <Badge variant={data.publishing ? "success" : "info"}>{data.publishing ? "Updating Live Floor" : "Preview only"}</Badge>}
-            {active && frame && data.fps > 0 && <span className="ml-auto text-xs text-neutral-500">{data.fps} fps processed</span>}
+            {frame && <span className="ml-auto text-xs tabular-nums text-neutral-600">
+              Preview {stream.fps === undefined ? "…" : stream.fps.toFixed(1) + " fps"}
+              {detecting && (data.fps > 0 ? " · AI " + data.fps.toFixed(1) + " fps" : " · AI warming up…")}
+            </span>}
           </div>}
           <div className="px-5 pb-5 pt-3 text-sm leading-relaxed text-neutral-500">
             {camera && preview && !mapped.length ? "Map at least one table to enable detection." :

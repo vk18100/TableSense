@@ -1,4 +1,5 @@
 """Isolated camera tests. No access to the restaurant database or hardware."""
+import asyncio
 import base64
 import secrets
 
@@ -47,8 +48,10 @@ def test_roles_and_disabled_auth(station, monkeypatch):
     c, headers = station
     c.app.dependency_overrides.pop(security.current_user)
     assert c.get("/api/cameras").status_code == 401
+    assert c.get("/api/cameras/x/preview").status_code == 401
     c.app.dependency_overrides[security.current_user] = lambda: {"role": "waiter"}
     assert c.get("/api/cameras?watch=x").status_code == 403
+    assert c.get("/api/cameras/x/preview").status_code == 403
     assert c.post("/api/cameras", json={"name":"Bar","source":"bar"}).status_code == 403
     monkeypatch.setattr(cameras.config, "AUTH_ENABLED", False)
     c.app.dependency_overrides.pop(security.current_user)
@@ -132,3 +135,45 @@ def test_camera_workflow(station, kind, publish):
         assert live.store.queue_count == (3 if publish else 0)
         assert c.delete(route).is_success
     assert not c.get(path).json()["online"]
+
+
+def test_preview_skips_old_images_and_stops_on_new_revision(station):
+    current = cameras.station
+    current.reset(cameras.Camera(id="front", source="front", mapping={}), "preview")
+
+    def push(number):
+        jpeg = base64.b64encode(b"\xff\xd8\xff" + bytes([number]) + b"\xff\xd9").decode()
+        current.accept(cameras.Report(revision=current.revision, status="preview", jpeg=jpeg))
+        return jpeg + "\n"
+
+    async def read():
+        frames = cameras.preview_frames(current.revision, "test")
+        first = push(1)
+        assert await anext(frames) == first
+        push(2)
+        third = push(3)
+        assert await anext(frames) == third
+        current.reset()
+        with pytest.raises(StopAsyncIteration):
+            await anext(frames)
+
+    asyncio.run(read())
+
+
+def test_preview_ends_if_manager_session_expires(station, monkeypatch):
+    current = cameras.station
+    current.reset(cameras.Camera(id="front", source="front", mapping={}), "detect")
+    monkeypatch.setattr(cameras, "decode_token", lambda token: None)
+
+    async def read():
+        frames = cameras.preview_frames(current.revision, "expired")
+        jpeg = base64.b64encode(b"\xff\xd8\xffa\xff\xd9").decode()
+        current.accept(cameras.Report(revision=current.revision, status="detecting", jpeg=jpeg))
+        assert await anext(frames) == jpeg + "\n"
+        later = cameras.monotonic() + 5.1
+        monkeypatch.setattr(cameras, "monotonic", lambda: later)
+        current.new_frame.set()
+        with pytest.raises(StopAsyncIteration):
+            await anext(frames)
+
+    asyncio.run(read())

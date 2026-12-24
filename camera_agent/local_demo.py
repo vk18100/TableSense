@@ -96,6 +96,9 @@ def main():
             else:
                 raise SystemExit("Local server startup timed out.")
             choose(env)
+            if "--fast" in sys.argv[1:]:
+                env["CAMERA_FAST"] = "1"
+                print("Fast practice mode uses up to 640 px for AI. Small objects may be missed.")
             agent = subprocess.Popen([sys.executable, "-m", "camera_agent"], cwd=ROOT, env=env)
             print("\nOpen", url + "/cameras")
             print("Temporary username: manager")

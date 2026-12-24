@@ -1,9 +1,12 @@
 """One bounded capture process. No camera credentials in logs or on the wire."""
-import base64
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 import math
 import os
 import time
 from pathlib import Path
+
+from .preview import Overlay, PREVIEW_FPS, preview
 
 
 def build_pipeline(mapping):
@@ -15,6 +18,8 @@ def build_pipeline(mapping):
 
     cfg = yaml.safe_load(Path("vision/config.yaml").read_text(encoding="utf-8-sig"))
     detector = cfg["detector"]
+    if os.getenv("CAMERA_FAST") == "1":
+        detector["imgsz"] = min(640, detector.get("imgsz", 960))
     if not Path(detector["model"]).is_file():
         raise FileNotFoundError("Missing local model")
     zones = Zones(mapping["zones"], tuple(mapping["frame_size"]))
@@ -22,32 +27,97 @@ def build_pipeline(mapping):
     return pipe, max(1, min(12, float(cfg.get("process_fps", 3))))
 
 
-def preview(frame):
-    import cv2
+def analyze(pipeline, frame, elapsed, watching):
+    """Only this thread accesses the tracker and its mutable state."""
     h, w = frame.shape[:2]
-    ratio = min(1.0, 960 / w, 720 / h)
-    if ratio < 1:
-        frame = cv2.resize(frame, (round(w * ratio), round(h * ratio)))
-    for quality in (70, 42, 20):
-        ok, image = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
-        if ok and len(image) < 260000:
-            return base64.b64encode(image).decode("ascii")
-    return None
+    pipeline.zones.set_frame_size(w, h)
+    events = pipeline.process(frame, elapsed)
+    queue = pipeline.queue_count if {"QUEUE", "DOOR"} & pipeline.zones.raw.keys() else None
+    overlay = Overlay(pipeline, frame, elapsed) if watching.is_set() else None
+    return events, dict(pipeline.last_counts), queue, overlay, time.monotonic()
 
 
-def capture(source, command, watching, sender, stop):
+def play(stream, video, pipeline, rate, publish, watching, sender, stop, frames):
+    import cv2
+    fps = stream.get(cv2.CAP_PROP_FPS)
+    if not math.isfinite(fps) or not 1 <= fps <= 240:
+        fps = 25.0
+    samples = deque(maxlen=6)
+    pending = overlay = None
+    start = time.monotonic()
+    index = 0
+    next_preview = next_analysis = 0.0
+    heartbeat = 1.0
+    status = "detecting" if pipeline else "preview"
+    sender.send({"status": status})
+
+    def finish_analysis():
+        events, counts, queue, snapshot, done = pending.result()
+        samples.append(done)
+        measured = (len(samples) - 1) / max(0.001, done - samples[0])
+        sender.send(dict(status=status, counts=counts, queue=queue,
+                         events=events if publish else [], fps=round(min(rate, measured), 1)))
+        return snapshot
+
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="detection") as executor:
+        while not stop.is_set():
+            ok, frame = stream.read()
+            if not ok:
+                if pending is not None and not stop.is_set():
+                    finish_analysis()
+                if not video:
+                    return False
+                if index and not pipeline and stream.set(cv2.CAP_PROP_POS_FRAMES, 0):
+                    index = 0
+                    start = time.monotonic()
+                    next_preview = 0
+                    heartbeat = 0
+                    continue
+                sender.send({"status": "ended" if index else "camera_error"})
+                return True
+
+            elapsed = time.monotonic() - start
+            if video:
+                # Keep the recording on its own clock even when inference falls behind.
+                elapsed = index / fps
+                index += 1
+                delay = start + elapsed - time.monotonic()
+                if delay < -1 / fps:
+                    continue
+                if stop.wait(max(0, delay)):
+                    return True
+
+            if pending is not None and pending.done():
+                overlay = finish_analysis()
+                pending = None
+            if pipeline and pending is None and elapsed + 1e-6 >= next_analysis:
+                # No backlog. Always give the single detector the newest frame.
+                pending = executor.submit(analyze, pipeline, frame, elapsed, watching)
+                next_analysis = elapsed + 1 / rate
+            if not pipeline and elapsed >= heartbeat:
+                sender.send({"status": status})
+                heartbeat = elapsed + 1
+            if watching.is_set() and elapsed + 1e-6 >= next_preview:
+                next_preview = (math.floor(elapsed * PREVIEW_FPS + 1e-6) + 1) / PREVIEW_FPS
+                jpeg = preview(frame, overlay, elapsed)
+                if jpeg:
+                    frames.put(jpeg)
+    return True
+
+
+def capture(source, command, watching, sender, stop, frames):
     # Some FFmpeg builds print full RTSP credentials on failure.
     if source.kind == "rtsp":
         os.environ["OPENCV_LOG_LEVEL"] = "SILENT"
         with open(os.devnull, "w") as null:
             os.dup2(null.fileno(), 2)
     import cv2
+    cv2.setNumThreads(1)
     pipeline = None
-    rate = 4.0
+    rate = PREVIEW_FPS
     if command["mode"] == "detect":
         sender.send({"status": "loading"})
         try:
-            from vision.overlay import draw
             pipeline, rate = build_pipeline(command["mapping"])
         except Exception:
             sender.send({"status": "model_error"})
@@ -69,54 +139,9 @@ def capture(source, command, watching, sender, stop):
                 stream = cv2.VideoCapture(source.address)
             if not stream.isOpened():
                 continue
-            video = source.kind == "video"
-            fps = stream.get(cv2.CAP_PROP_FPS)
-            if not math.isfinite(fps) or fps < 1 or fps > 240:
-                fps = 25.0
-            start = due = time.monotonic()
-            index = 0
-            previous = None
-            while not stop.is_set():
-                ok, frame = stream.read()
-                if not ok:
-                    if video:
-                        if index and not pipeline and stream.set(cv2.CAP_PROP_POS_FRAMES, 0):
-                            index = 0
-                            start = due = time.monotonic()
-                            continue
-                        sender.send({"status": "ended" if index else "camera_error"})
-                        return
-                    break
-                now = time.monotonic()
-                if video:
-                    elapsed = index / fps
-                    index += 1
-                    if start + elapsed < due:
-                        continue
-                    if stop.wait(max(0, start + elapsed - now)):
-                        return
-                    due = start + elapsed + 1 / rate - 0.00001
-                else:
-                    if now < due:
-                        continue
-                    elapsed = now - start
-                    due = now + 1 / rate
-                report = {"status": "preview"}
-                if pipeline:
-                    h, w = frame.shape[:2]
-                    pipeline.zones.set_frame_size(w, h)
-                    events = pipeline.process(frame, elapsed)
-                    if watching.is_set():
-                        frame = draw(frame, pipeline)
-                    report.update(status="detecting", counts=pipeline.last_counts,
-                                  events=events if command["publish"] else [],
-                                  queue=pipeline.queue_count if {"QUEUE","DOOR"} & pipeline.zones.raw.keys() else None)
-                tick = time.monotonic()
-                report["fps"] = round(min(rate, 1 / max(0.001, tick - previous)), 1) if previous else 0
-                previous = tick
-                if watching.is_set():
-                    report["jpeg"] = preview(frame)
-                sender.send(report)
+            if play(stream, source.kind == "video", pipeline, rate, command.get("publish", False),
+                    watching, sender, stop, frames):
+                return
         except Exception:
             sender.send({"status": "pipeline_error" if pipeline else "camera_error"})
             return

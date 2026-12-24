@@ -1,4 +1,5 @@
 """Run from the TableSense root with python -m camera_agent."""
+import base64
 import json
 import multiprocessing as mp
 import os
@@ -7,6 +8,7 @@ import time
 from websockets.sync.client import connect
 from tsenv import load
 from .sources import ROOT, discover, endpoint
+from .preview import PreviewSlot
 from .worker import capture
 
 
@@ -45,9 +47,10 @@ class Runner:
                     raise ValueError("Publishing disabled locally")
                 ctx = mp.get_context("spawn")
                 self.stop, self.watch = ctx.Event(), ctx.Event()
+                self.frames = PreviewSlot(ctx)
                 self.receiver, sender = ctx.Pipe(duplex=False)
                 self.process = ctx.Process(target=capture, daemon=True,
-                    args=(source, cmd, self.watch, sender, self.stop))
+                    args=(source, cmd, self.watch, sender, self.stop, self.frames))
                 self.process.start()
                 sender.close()
                 self.report = {"status": "opening"}
@@ -65,9 +68,6 @@ class Runner:
                 self.updated = time.monotonic()
                 self.report = record
                 events.extend(record.pop("events", []))
-                if record.get("jpeg") and cmd["watch"]:
-                    outgoing["jpeg"] = record["jpeg"]
-                record.pop("jpeg", None)
                 if events:
                     break
         except EOFError:
@@ -75,11 +75,18 @@ class Runner:
                 self.report = {"status": "camera_error"}
             self.close()
 
+        if self.process and self.frames.ready.is_set():
+            jpeg = self.frames.take()
+            if cmd["watch"] and jpeg and self.report["status"] in ("preview", "detecting"):
+                outgoing["jpeg"] = base64.b64encode(jpeg).decode("ascii")
+
         age = time.monotonic() - self.updated
         if self.process and age > (120 if self.report["status"] == "loading" else 30):
             self.close()
             self.report = {"status": "camera_error"}
         elif age > 6 and self.report["status"] in ("preview", "detecting"):
+            if "jpeg" in outgoing:
+                return {**outgoing, "status": self.report["status"]}
             return {"revision": self.revision, "status": "retrying"}
         return {**outgoing, **self.report, "events": events}
 
@@ -109,7 +116,10 @@ def main():
                 while True:
                     command = json.loads(ws.recv(timeout=15))
                     ws.send(json.dumps(agent.update(command)))
-                    time.sleep(0.36 if command["mode"] != "stop" else 1.0)
+                    if agent.process and command["watch"]:
+                        agent.frames.ready.wait(0.12)
+                    else:
+                        time.sleep(0.2 if agent.process else 0.6)
         except KeyboardInterrupt:
             return
         except Exception as exc:

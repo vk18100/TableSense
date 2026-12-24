@@ -1,6 +1,6 @@
 # Cameras for TableSense managers
 
-Open **Cameras** in the manager sidebar. A restaurant PC reads a locally approved recording, USB webcam or RTSP stream. When a manager watches, the PC sends reduced JPEG frames to the API. The browser shows a low-frame-rate preview. Audio, playback history and video storage are outside this feature.
+Open **Cameras** in the manager sidebar. A restaurant PC reads a locally approved recording, USB webcam or RTSP stream. When a manager watches, the PC sends reduced JPEG frames to the API. The manager dashboard streams the newest image independently of AI detection. Audio, playback history and video storage are outside this feature.
 
 ## Try it locally on Windows
 
@@ -21,6 +21,20 @@ cd ..
 5. Choose **Start detection → Start AI**. Check **Update the local practice floor** to exercise Live Floor and queue changes in this temporary session. The configured detector needs the trusted local weights in `vision/config.yaml` (normally `yolo11s.pt` at the project root). Preview works without weights.
 6. Select **Stop** on Cameras before switching. Press Ctrl+C in the terminal to end practice. Practice profiles, zones, passwords and events are temporary. Your normal database and project .env are left alone.
 
+## Preview and detection speed
+
+**Preview** measures images loaded per second in the browser. The agent targets up to 15 fps and skips superseded images if the network or computer falls behind. **AI** measures completed analyses per second. The existing `process_fps` setting limits analysis, and actual throughput depends on the PC. Boxes and table labels update after each analysis. Fast movement can briefly put a box behind its subject. Boxes older than two seconds disappear.
+
+For lighter CPU use during practice, close the current session and run this from the project folder in Windows Command Prompt.
+
+```cmd
+"Test Cameras.cmd" --fast
+```
+
+This caps the detector input at 640 pixels for this session. It uses the same weights and can miss small dishes or distant guests. Run normally to use the original input size. Compare counts with your footage before relying on this mode.
+
+The browser requests an authenticated stream under `/api/cameras/{id}/preview`. Leave response buffering off for this path. If a proxy interrupts streaming, the dashboard uses periodic snapshots while reconnecting.
+
 ## Connect the hosted manager dashboard
 
 The API and frontend must both include this change. The PC with the camera needs the project source, weights and Python camera dependencies. A browser alone cannot run this PC agent.
@@ -36,7 +50,7 @@ The PC initiates the connection. Leave the camera on its private network. No inb
 
 ## Operation and limits
 
-- One restaurant, one connected PC, one active source at a time. A manager can save multiple profiles. Profiles store the source alias, name, type and polygons. The API holds the most recent frame in memory for a few seconds. A visible manager tab requests roughly two frames per second. This is an operational preview.
+- One restaurant, one connected PC, one active source at a time. A manager can save multiple profiles. Profiles store the source alias, name, type and polygons. The API holds the most recent frame in memory for a few seconds. The PC sends preview images only while a manager is watching, with a short grace period when the tab closes.
 - A preview expires about 20 seconds after the last viewer leaves. Detection keeps running until explicitly stopped, the recording ends or the agent disconnects. Reconnecting requires a new preview and manual start. There is no event replay across outages.
-- The PC calls the existing YOLO detector, zone mapper, state machines and overlay. The server accepts mapped events and uses the existing live store, visits, queue and WebSocket snapshots. Detection quality depends on the camera angle, local weights and zones. The agent does not add staff recognition.
+- The PC calls the existing YOLO detector, zone mapper and state machines. It draws overlays at preview resolution. The server accepts mapped events and uses the existing live store, visits, queue and WebSocket snapshots. Detection quality depends on the camera angle, local weights and zones. The agent does not add staff recognition.
 - For an offline PC, check the API URL, matching key, authentication and whether another PC is already connected. For camera errors, verify the source locally and restart the agent after changing source settings. For model errors, check the weights and vision dependencies on the PC. To change a saved mapping, stop detection, reopen preview and edit the zones.

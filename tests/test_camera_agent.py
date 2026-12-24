@@ -1,5 +1,6 @@
 """Exercise the adapter and existing state engine without weights or external cameras."""
 import json
+import multiprocessing as mp
 import threading
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import numpy as np
 import pytest
 
 from camera_agent import sources, worker
+from camera_agent.preview import PreviewSlot
 from vision import detect
 from vision.detect import Detections
 
@@ -43,17 +45,35 @@ def test_demo_preset_matches_floor():
     assert set(zones["zones"]) == {x["id"] for x in layout["tables"]} | {"DOOR","QUEUE"}
 
 
-def test_capture_uses_existing_pipeline_and_privacy_gate(monkeypatch, tmp_path):
+def test_preview_slot_only_retains_the_latest_frame(monkeypatch):
+    slot = PreviewSlot(mp.get_context("spawn"))
+    slot.put(b"first")
+    slot.put(b"second")
+    assert slot.take() == b"second"
+    assert slot.take() is None
+    slot.put(b"stale")
+    slot.timestamp.value -= 2
+    assert slot.take() is None
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_capture_uses_existing_pipeline_and_privacy_gate(monkeypatch, tmp_path, enabled):
     monkeypatch.chdir(tmp_path)
     Path("vision").mkdir()
     Path("test.pt").touch()
     Path("vision/config.yaml").write_text(
         "detector: {model: test.pt}\nstate: {hold_seconds: {OCCUPIED: 0}}\nprocess_fps: 12\n")
+    unblock = threading.Event()
+    monkeypatch.setenv("CAMERA_FAST", "1" if enabled else "0")
+
     class Detector:
         def __init__(self, **options):
-            pass
+            assert options.get("imgsz", 960) == (640 if enabled else 960)
 
         def detect(self, frame):
+            # The detector cannot finish until the third preview has been encoded.
+            if enabled:
+                assert unblock.wait(3)
             return Detections(people=[(20,20,1,0.9),(80,80,2,0.9)])
 
     class Video:
@@ -68,7 +88,7 @@ def test_capture_uses_existing_pipeline_and_privacy_gate(monkeypatch, tmp_path):
 
         def read(self):
             self.left -= 1
-            return self.left >= 0, np.zeros((100,100,3),np.uint8)
+            return self.left >= 0, np.full((100,100,3), self.left + 1, np.uint8)
 
         def release(self):
             pass
@@ -80,18 +100,31 @@ def test_capture_uses_existing_pipeline_and_privacy_gate(monkeypatch, tmp_path):
         "T01":[[0,0],[100,0],[100,100],[0,100]],
         "QUEUE":[[110,110],[199,110],[199,199],[110,199]],
     }}
-    for enabled in (False, True):
-        reports = []
-        class Sink:
-            def send(self, packet):
-                reports.append(packet)
-        watch = threading.Event()
-        if enabled:
-            watch.set()
-        worker.capture(source, dict(mapping=mapping,mode="detect",publish=enabled), watch, Sink(), threading.Event())
-        active = [r for r in reports if r["status"] == "detecting"]
-        assert len(active) == 5 and active[-1]["counts"]["T01"] == active[-1]["queue"] == 1
-        events = [event["state"] for r in active for event in r["events"]]
-        assert events == (["OCCUPIED"] if enabled else [])
-        assert all(bool(r.get("jpeg")) == enabled for r in active)
-        assert reports[-1]["status"] == "ended"
+    reports = []
+    images = []
+
+    class Sink:
+        def send(self, packet):
+            reports.append(packet)
+
+        def put(self, jpeg):
+            images.append(jpeg)
+            if len(images) == 3:
+                unblock.set()
+
+    watch = threading.Event()
+    if enabled:
+        watch.set()
+    sink = Sink()
+    worker.capture(source, dict(mapping=mapping, mode="detect", publish=enabled),
+                   watch, sink, threading.Event(), sink)
+    active = [r for r in reports if "counts" in r]
+    assert active and active[-1]["counts"]["T01"] == active[-1]["queue"] == 1
+    events = [event["state"] for r in active for event in r["events"]]
+    assert events == (["OCCUPIED"] if enabled else [])
+    if enabled:
+        assert len(set(images)) >= 3 and len(images) > len(active)
+        assert all(img.startswith(b"\xff\xd8") for img in images)
+    else:
+        assert not images
+    assert reports[-1]["status"] == "ended"
