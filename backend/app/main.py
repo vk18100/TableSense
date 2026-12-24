@@ -27,6 +27,7 @@ from .security import (
 
 from .accounts import router as accounts_router
 from .accounts import router as accounts_router
+from .camera_routes import router as camera_router
 from .oauth import router as oauth_router
 MANAGER = require_role("manager")
 STAFF = require_role("manager", "waiter")
@@ -113,6 +114,7 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+app.include_router(camera_router)
 app.include_router(accounts_router)
 app.include_router(oauth_router)
 app.add_middleware(

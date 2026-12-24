@@ -64,6 +64,13 @@ const icons: Record<IconName, ReactNode> = {
     </>
   ),
 
+  camera: (
+    <>
+      <rect x="2" y="5" width="14" height="14" rx="3" />
+      <path d="m16 10 6-4v12l-6-4" />
+    </>
+  ),
+
   spatial: (
     <>
       <path d="m12 3 9 5-9 5-9-5 9-5Z" />

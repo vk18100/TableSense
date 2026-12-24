@@ -1,0 +1,42 @@
+# Cameras for TableSense managers
+
+Open **Cameras** in the manager sidebar. A restaurant PC reads a locally approved recording, USB webcam or RTSP stream. When a manager watches, the PC sends reduced JPEG frames to the API. The browser shows a low-frame-rate preview. Audio, playback history and video storage are outside this feature.
+
+## Try it locally on Windows
+
+Start in the existing project root. Keep your Python 3.11 environment, frontend dependencies, local model and demo video. If this is a new checkout, install the project dependencies first.
+
+```cmd
+.venv\Scripts\activate.bat
+python -m pip install -r requirements-camera.txt
+cd frontend
+npm ci
+cd ..
+```
+
+1. Double-click **Test Cameras.cmd**, or run `python -m camera_agent.local_demo`. The launcher rebuilds `frontend/dist` and starts the API on an available loopback port with a temporary SQLite database.
+2. Choose **1** for `data/raw/restaurant_demo.mp4`, **2** for a local webcam, **3** for a private RTSP address or **4** for another local recording. Enter a complete, working camera address on this PC only. Use a restricted viewing account. The prompt hides the address.
+3. Use the temporary manager credentials displayed in the terminal. Leave the window open. Select **Cameras → Add camera → Save camera → Open preview**.
+4. Choose **Map zones**. For the original restaurant demo, select **Use demo zones**. Check all six tables, DOOR and QUEUE against the paused frame and save. The preset comes from `vision/zones_restaurant_seating_v2.json` with near-duplicate closing points removed. For another view, click three or more corners per zone. Use Undo point and Clear zone to correct the outline. Import a matching TableSense JSON if you already have one.
+5. Choose **Start detection → Start AI**. Check **Update the local practice floor** to exercise Live Floor and queue changes in this temporary session. The configured detector needs the trusted local weights in `vision/config.yaml` (normally `yolo11s.pt` at the project root). Preview works without weights.
+6. Select **Stop** on Cameras before switching. Press Ctrl+C in the terminal to end practice. Practice profiles, zones, passwords and events are temporary. Your normal database and project .env are left alone.
+
+## Connect the hosted manager dashboard
+
+The API and frontend must both include this change. The PC with the camera needs the project source, weights and Python camera dependencies. A browser alone cannot run this PC agent.
+
+1. On the restaurant PC, open the repository, activate the environment and run `python -m camera_agent.setup`. Enter the HTTPS origin of your own TableSense deployment without a path. Use the generated agent key or supply a dedicated fresh random key. Choose whether live updates are allowed and approve one source. Repeat to add other sources. The PC file `.env.cameras` is ignored by Git. Keep it private.
+2. In your hosted API environment use `AUTH_ENABLED=true`, set `CAMERA_AGENT_KEY` to the same generated value, and use a separate, nonempty `INGEST_API_KEY` to protect the existing event endpoints. Update any existing event senders to use that ingest key. Keep `CAMERA_LOCAL_DEMO` unset. Do not put camera URLs, credentials or these keys into Vite variables, the README or Git. Use a durable database for saved profiles.
+3. Deploy the updated frontend and API together. Keep one FastAPI process and one instance. Forward both `/ws` and `/ws/camera-agent` as WebSockets. The existing Render web service must run a single worker. The server creates the camera profile table during normal startup.
+4. On the PC run `python -m camera_agent` and keep it running. For a persistent local API instead, use `http://127.0.0.1:8000` and set the matching server values in its own environment. Source aliases and credentials for the agent use the separate PC file.
+5. Sign in as a manager, choose **Cameras → Add camera**, select a registered source, set a display name and save. Open the preview, map the actual tables and save. Each alias may have one saved profile. All manager accounts on this server share the restaurant's cameras. Waiter accounts have no access.
+6. For a live webcam or RTSP source, stop any other publisher for those tables before opting into **Update Live Floor**. The agent needs `CAMERA_ALLOW_PUBLISH=1` and the manager must explicitly check the box. Check the current floor before switching sources. Stopping or losing the camera keeps previous table states until new events arrive. Recordings can update only the isolated practice floor under the supplied configuration.
+
+The PC initiates the connection. Leave the camera on its private network. No inbound camera port or browser plug-in is needed. Only register cameras and footage you have permission to use. Limit who can sign in as a manager and replace any previously shared credentials before connecting real footage.
+
+## Operation and limits
+
+- One restaurant, one connected PC, one active source at a time. A manager can save multiple profiles. Profiles store the source alias, name, type and polygons. The API holds the most recent frame in memory for a few seconds. A visible manager tab requests roughly two frames per second. This is an operational preview.
+- A preview expires about 20 seconds after the last viewer leaves. Detection keeps running until explicitly stopped, the recording ends or the agent disconnects. Reconnecting requires a new preview and manual start. There is no event replay across outages.
+- The PC calls the existing YOLO detector, zone mapper, state machines and overlay. The server accepts mapped events and uses the existing live store, visits, queue and WebSocket snapshots. Detection quality depends on the camera angle, local weights and zones. The agent does not add staff recognition.
+- For an offline PC, check the API URL, matching key, authentication and whether another PC is already connected. For camera errors, verify the source locally and restart the agent after changing source settings. For model errors, check the weights and vision dependencies on the PC. To change a saved mapping, stop detection, reopen preview and edit the zones.
