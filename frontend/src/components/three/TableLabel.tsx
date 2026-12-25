@@ -217,13 +217,13 @@ export const CompactTableLabel = memo(
 
     return (
       <div
-        className={`min-w-[84px] max-w-[150px] rounded-lg border bg-white px-2 py-1 text-center shadow-sm ${
+        className={`w-max min-w-[92px] max-w-[150px] rounded-lg border bg-white px-1.5 py-1 text-center shadow-sm ${
           selected
             ? "border-brand-500 ring-2 ring-brand-100"
             : "border-neutral-200"
         }`}
       >
-        <div className="flex min-w-0 items-center justify-center gap-1.5">
+        <div className="flex min-w-0 items-center justify-center gap-1">
           <StatusIndicator
             color={color}
             connected={connected}
