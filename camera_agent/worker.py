@@ -23,7 +23,10 @@ def build_pipeline(mapping):
     if not Path(detector["model"]).is_file():
         raise FileNotFoundError("Missing local model")
     zones = Zones(mapping["zones"], tuple(mapping["frame_size"]))
-    pipe = Pipeline(YoloDetector(**detector), zones, StateConfig.from_dict(cfg.get("state")))
+    pipe = Pipeline(
+        YoloDetector(**detector), zones, StateConfig.from_dict(cfg.get("state")),
+        dish_zoom=os.getenv("CAMERA_DISH_ZOOM") == "1",
+    )
     return pipe, max(1, min(12, float(cfg.get("process_fps", 3))))
 
 

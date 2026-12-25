@@ -18,11 +18,33 @@ class YoloDetector:
                  person_anchor="bottom", device=None, **_):
         from ultralytics import YOLO       # pip install ultralytics
         self.model = YOLO(model)
+        self._weights = model
+        self._crop_model = None
         self.person_conf, self.dish_conf, self.imgsz, self.anchor, self.device = person_conf, dish_conf, imgsz, person_anchor, device
         names = self.model.names
         self.person_ids = [i for i, n in names.items() if n.lower() in PERSON_NAMES]
         self.dish_ids = [i for i, n in names.items() if n.lower() in DISH_NAMES]
         self.names = names
+
+    def detect_dishes(self, crop) -> list[tuple]:
+        """Return dish boxes and scores in crop pixels, without touching ByteTrack."""
+        if not self.dish_ids:
+            return []
+        if self._crop_model is None:
+            # track(persist=True) attaches callbacks to the full-frame predictor.
+            from ultralytics import YOLO
+            self._crop_model = YOLO(self._weights)
+        result = self._crop_model.predict(
+            crop, imgsz=min(640, self.imgsz), classes=self.dish_ids,
+            conf=self.dish_conf, device=self.device, verbose=False,
+        )[0]
+        if result.boxes is None:
+            return []
+        return [
+            (x1, y1, x2, y2, score)
+            for x1, y1, x2, y2, score, label in result.boxes.data.tolist()
+            if int(label) in self.dish_ids and score >= self.dish_conf
+        ]
 
     def detect(self, frame) -> Detections:
         r = self.model.track(frame, persist=True, tracker="bytetrack.yaml", conf=min(self.person_conf, self.dish_conf),

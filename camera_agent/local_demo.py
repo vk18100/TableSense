@@ -96,6 +96,9 @@ def main():
             else:
                 raise SystemExit("Local server startup timed out.")
             choose(env)
+            if "--dish-zoom" in sys.argv[1:]:
+                env["CAMERA_DISH_ZOOM"] = "1"
+                print("Dish zoom enabled. Extra table checks can reduce AI speed.")
             if "--fast" in sys.argv[1:]:
                 env["CAMERA_FAST"] = "1"
                 print("Fast practice mode uses up to 640 px for AI. Small objects may be missed.")
