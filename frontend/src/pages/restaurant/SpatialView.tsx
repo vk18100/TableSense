@@ -688,11 +688,7 @@ export function SpatialView() {
                   showChairs
                   showShadows
                   showAIIndicators={false}
-                  className={
-                    expanded
-                      ? "w-full min-w-0 h-[65dvh] min-h-[340px]"
-                      : "w-full min-w-0 h-[360px] sm:h-[480px] xl:h-[560px]"
-                  }
+                  expanded={expanded}
                 />
               </Suspense>
             </SceneBoundary>

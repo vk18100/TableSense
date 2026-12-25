@@ -5,7 +5,7 @@
   "tables": [
     {"id": "T01", "x": 110, "y": 100, "shape": "round", "seats": 4},
     {"id": "T02", "x": 280, "y": 100, "shape": "rect", "seats": 4},
-    {"id": "T03", "x": 450, "y": 100, "shape": "round", "seats": 2},
+    {"id": "T03", "x": 450, "y": 100, "shape": "round", "seats": 4},
     {"id": "T04", "x": 620, "y": 100, "shape": "rect", "seats": 6},
     {"id": "T05", "x": 110, "y": 260, "shape": "round", "seats": 4},
     {"id": "T06", "x": 280, "y": 260, "shape": "rect", "seats": 4}

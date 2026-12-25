@@ -11,6 +11,7 @@ os.environ["ALERT_CHECK_SECONDS"] = "3600"
 import pytest
 from fastapi.testclient import TestClient
 
+from app import config
 from app.main import app
 from app.db import Base, SessionLocal, engine as db_engine
 from app.analytics import OFFSET
@@ -36,9 +37,12 @@ def ev(table, state, minutes_ago=0, people=2, dishes=False):
     return {"table_id": table, "state": state, "people_count": people, "dishes_detected": dishes, "confidence": 0.9, "ts": ts}
 
 
-def test_health_and_layout(client):
+def test_health_and_layout(client, monkeypatch):
+    monkeypatch.setattr(config, "LAYOUT_FILE", config.BASE_DIR / "layout.json")
     assert client.get("/api/health").json()["ok"]
-    assert len(client.get("/api/layout").json()["tables"]) == 6
+    tables = client.get("/api/layout").json()["tables"]
+    assert len(tables) == 6
+    assert next(table for table in tables if table["id"] == "T03")["seats"] == 4
 
 
 def test_event_updates_state(client):
