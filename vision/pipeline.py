@@ -1,6 +1,8 @@
 
 """Glue: frame -> detections -> zones -> per-table state machines -> events."""
 
+import logging
+
 from .state import StateConfig, TableStateMachine
 from .zones import Zones
 
@@ -11,7 +13,9 @@ class Pipeline:
         detector,
         zones: Zones,
         state_cfg: StateConfig | None = None,
-        t0: float = 0.0
+        t0: float = 0.0,
+        *,
+        dish_zoom: bool = False,
     ):
         self.detector = detector
         self.zones = zones
@@ -26,6 +30,63 @@ class Pipeline:
         self.last_counts: dict[str, int] = {}
         self.last_dishes: dict[str, int] = {}
         self.last_det = None
+        self.dish_zoom = dish_zoom
+        self._last_zoom: dict[str, float] = {}
+        self._followups: dict[str, int] = {}
+        self.zoom_checks = 0
+        self.zoom_hits = 0
+
+    def _next_table(self, t, people, dishes):
+        # Start during the seating hold. Waiting until OCCUPIED can miss a short visit.
+        eligible = []
+        for key, machine in self.machines.items():
+            if not people[key] or dishes[key] or machine.state == "EATING":
+                self._followups.pop(key, None)
+                continue
+            if int(self._last_zoom.get(key, -1)) != int(t):
+                eligible.append(key)
+
+        # A strict round robin across six tables at 3 fps gives each table only
+        # one sample every two seconds. Give a hit two more chances to recur,
+        # then yield to the oldest waiting table even if every crop was a hit.
+        def priority(key):
+            return (key not in self._followups, self._last_zoom.get(key, -1))
+
+        return min(eligible, key=priority, default=None)
+
+    def _check_table_crop(self, frame, t, det, people, dishes):
+        key = self._next_table(t, people, dishes)
+        if key is None:
+            return
+        self._last_zoom[key] = t
+        height, width = frame.shape[:2]
+        x, y, right, bottom = self.zones.crop_bounds(key, width, height)
+        if right <= x or bottom <= y:
+            return
+
+        self.zoom_checks += 1
+        try:
+            boxes = self.detector.detect_dishes(frame[y:bottom, x:right])
+        except Exception as exc:
+            # A failed optional predictor should not stop normal tracking or spam retries.
+            self.dish_zoom = False
+            logging.getLogger(__name__).warning(
+                "Dish zoom disabled for this session (%s). Full-frame detection continues.",
+                type(exc).__name__,
+            )
+            return
+        for x1, y1, x2, y2, score in boxes:
+            cx, cy = x + (x1 + x2) / 2, y + (y1 + y2) / 2
+            if self.zones.zone_at(cx, cy) != key:
+                continue
+            dishes[key] += 1
+            det.dishes.append((cx, cy, score))
+            det.boxes_dishes.append((x + x1, y + y1, x + x2, y + y2, None))
+        remaining = self._followups.pop(key, 3)
+        if dishes[key]:
+            self.zoom_hits += 1
+            if remaining > 1:
+                self._followups[key] = remaining - 1
 
     def process(self, frame, t: float) -> list[dict]:
         """Process one frame and return generated table events."""
@@ -43,6 +104,9 @@ class Pipeline:
 
         people = self.zones.count(person_points)
         dishes = self.zones.count(dish_points)
+
+        if self.dish_zoom:
+            self._check_table_crop(frame, t, det, people, dishes)
 
         self.last_counts = people
         self.last_dishes = dishes

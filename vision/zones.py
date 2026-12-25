@@ -62,17 +62,33 @@ class Zones:
             if name not in {self.DOOR, self.QUEUE}
         )
 
+    def crop_bounds(self, name: str, width: int, height: int) -> tuple[int, int, int, int]:
+        """Give a table some context while keeping the crop inside the current frame."""
+        left, top, right, bottom = self._polys[name].bounds
+        pad = max(right - left, bottom - top) * 0.1
+        # Snap large crops to a coarse grid so tiny mapping edits keep a stable view.
+        step = max(1, int(pad / 4))
+
+        def snap(value):
+            return round(value / step) * step
+
+        return (
+            max(0, snap(left - pad)), max(0, snap(top - pad)),
+            min(width, snap(right + pad)), min(height, snap(bottom + pad)),
+        )
+
+    def zone_at(self, x: float, y: float) -> str | None:
+        point = Point(x, y)
+        return next((key for key, poly in self._polys.items() if poly.covers(point)), None)
+
     def count(self, points: list[tuple[float, float]]) -> dict[str, int]:
         """Count points inside zones. Each point is assigned to one zone."""
         out = {name: 0 for name in self._polys}
 
         for x, y in points:
-            point = Point(x, y)
-
-            for name, polygon in self._polys.items():
-                if polygon.covers(point):
-                    out[name] += 1
-                    break
+            name = self.zone_at(x, y)
+            if name is not None:
+                out[name] += 1
 
         return out
 

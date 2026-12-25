@@ -35,6 +35,35 @@ This caps the detector input at 640 pixels for this session. It uses the same we
 
 The browser requests an authenticated stream under `/api/cameras/{id}/preview`. Leave response buffering off for this path. If a proxy interrupts streaming, the dashboard uses periodic snapshots while reconnecting.
 
+## Optional dish zoom
+
+When small dishes are hard to see, compare the two detection modes on your PC first.
+Run this in the project root with the demo recording and configured weights in place.
+
+```cmd
+.venv\Scripts\python.exe -m tools.check_dish_zoom
+```
+
+This replays the same recording twice with the six-table seating preset. It prints
+table changes, processing speed and the number of analyses that took longer than
+the sampling interval. It sends no events and saves no footage. Check the times
+against what actually happens in the video. Cups, glasses and bottles count as
+dish evidence, so drinks alone can trigger **Eating**. The speed includes model
+warm-up and excludes video decoding. The live camera can skip frames on a busy PC.
+
+Zoom is off by default. To try it in a practice session, run
+`"Test Cameras.cmd" --dish-zoom` and choose **Use demo zones** for the demo.
+For the standalone pipeline add `--dish-zoom` to `python -m vision.run`.
+For a connected camera PC, set `CAMERA_DISH_ZOOM=1` in its local
+`.env.cameras` file and restart the agent. Remove the setting and restart to turn it off.
+
+The agent checks a table only when it sees a person, misses dishes in the full
+frame and has yet to confirm **Eating**. It can check during the seating delay.
+It runs at most one crop per analysis and one per table per video second.
+Busy scenes can leave fewer samples per table. The crop predictor loads a separate
+copy of the same weights on first use, so allow extra memory and processing time.
+People, track IDs and queue counts always come from the full frame.
+
 ## Connect the hosted manager dashboard
 
 The API and frontend must both include this change. The PC with the camera needs the project source, weights and Python camera dependencies. A browser alone cannot run this PC agent.

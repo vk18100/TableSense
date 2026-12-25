@@ -35,6 +35,8 @@ def parse():
     p.add_argument("--show", action="store_true")
     p.add_argument("--save", default=None)
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--dish-zoom", action="store_true",
+                   help="Check a cropped table when guests are visible but dishes are missing")
     p.add_argument("--fast", action="store_true")
     p.add_argument("--loop", action="store_true")
     p.add_argument("--log-events", default=None)
@@ -109,7 +111,8 @@ def main():
                 pipe = Pipeline(
                     detector,
                     zones,
-                    StateConfig.from_dict(cfg.get("state"))
+                    StateConfig.from_dict(cfg.get("state")),
+                    dish_zoom=a.dish_zoom,
                 )
 
             idx = 0
@@ -218,7 +221,8 @@ def main():
         pub.flush()
         pub.close()
 
-        cv2.destroyAllWindows()
+        if a.show:
+            cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":
