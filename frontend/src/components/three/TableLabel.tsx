@@ -217,13 +217,13 @@ export const CompactTableLabel = memo(
 
     return (
       <div
-        className={`min-w-[90px] max-w-[150px] rounded-lg border bg-white px-2.5 py-2 text-center shadow-sm ${
+        className={`w-max min-w-[92px] max-w-[150px] rounded-lg border bg-white px-1.5 py-1 text-center shadow-sm ${
           selected
             ? "border-brand-500 ring-2 ring-brand-100"
             : "border-neutral-200"
         }`}
       >
-        <div className="flex min-w-0 items-center justify-center gap-1.5">
+        <div className="flex min-w-0 items-center justify-center gap-1">
           <StatusIndicator
             color={color}
             connected={connected}
@@ -231,27 +231,27 @@ export const CompactTableLabel = memo(
 
           <span
             title={tableName}
-            className="min-w-0 truncate text-xs font-semibold text-heading"
+            className="min-w-0 truncate text-[13px] font-semibold leading-4 text-heading"
           >
             {tableName}
           </span>
+
+          {showGuests && (
+            <span className="shrink-0 text-xs leading-4 tabular-nums text-neutral-600">
+              {guestLabel === "Unavailable" ? "—" : guestLabel}
+            </span>
+          )}
         </div>
 
-        <p className="mb-0 mt-1 break-words text-[10px] font-medium leading-snug text-heading">
+        <p className="mb-0 mt-0.5 break-words text-xs font-medium leading-4 text-heading">
           {getStateLabel(table)}
         </p>
 
-        {showGuests ? (
-          <p className="mb-0 mt-1 break-words text-[10px] leading-snug tabular-nums text-muted">
-            {guestLabel === "Unavailable"
-              ? "Guests unavailable"
-              : `${guestLabel} guests`}
-          </p>
-        ) : showCapacity ? (
+        {!showGuests && showCapacity && (
           <p className="mb-0 mt-1 text-[10px] text-muted">
             {capacityLabel}
           </p>
-        ) : null}
+        )}
 
         {!connected && (
           <p className="mb-0 mt-1.5 text-[10px] font-medium text-amber-700">
@@ -500,8 +500,14 @@ export const TableLabel = memo(function TableLabel({
     return null;
   }
 
+  const markerOnly = displayMode === "compact" && viewportWidth < 640;
   const labelContent =
-    displayMode === "compact" ? (
+    markerOnly ? (
+      <span className="flex h-5 w-10 items-center justify-center gap-1 rounded-md border border-neutral-200 bg-white text-[10px] font-semibold text-heading shadow-sm">
+        <StatusIndicator color={color} connected={connected} />
+        <span className="truncate">{table.id}</span>
+      </span>
+    ) : displayMode === "compact" ? (
       <CompactTableLabel
         table={table}
         color={color}
@@ -547,7 +553,7 @@ export const TableLabel = memo(function TableLabel({
     <Html
       position={position}
       center
-      distanceFactor={labelDistance}
+      distanceFactor={markerOnly ? undefined : labelDistance}
       zIndexRange={
         selected ? [100, 51] : [50, 0]
       }
@@ -560,6 +566,7 @@ export const TableLabel = memo(function TableLabel({
         <button
           type="button"
           aria-label={accessibleLabel}
+          title={accessibleLabel}
           aria-pressed={selected}
           className={`!m-0 block cursor-pointer !rounded-xl !border-0 !bg-transparent !p-0 text-left !shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${className}`}
           onPointerDown={(event) => {

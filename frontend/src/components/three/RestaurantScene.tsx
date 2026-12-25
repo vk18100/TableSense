@@ -3,6 +3,7 @@
   Suspense,
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -58,10 +59,19 @@ export interface RestaurantSceneProps {
   showChairs?: boolean;
   showAIIndicators?: boolean;
   showShadows?: boolean;
+  expanded?: boolean;
   className?: string;
 }
 
 const WORLD_SIZE = 20;
+const WALL_HEIGHT = 2.8;
+
+const VIEW_DIRECTIONS: Record<CameraView, Vector3> = {
+  perspective: [0.28, 0.95, 1],
+  top: [0, 1, 0.0001],
+  front: [0, 0.76, 1],
+};
+
 const EMPTY_ZONES: RestaurantZone[] = [];
 
 const TABLE_STATES: TState[] = [
@@ -240,53 +250,48 @@ function SceneCamera({
 
   const { camera, invalidate, size } = useThree();
 
-  const sceneSize = Math.max(
-    dimensions.width,
-    dimensions.depth
-  );
+  const sceneSize = Math.max(dimensions.width, dimensions.depth);
+  const aspect = size.width / Math.max(1, size.height);
 
-  useEffect(() => {
-    const target = new ThreeVector3(0, 0, 0);
+  useLayoutEffect(() => {
+    if (!("fov" in camera) || !size.width || !size.height) return;
 
-    const aspect =
-      size.height > 0
-        ? size.width / size.height
-        : 1;
+    const direction = new ThreeVector3(...VIEW_DIRECTIONS[view]).normalize();
+    const right = camera.up.clone().cross(direction).normalize();
+    const up = direction.clone().cross(right);
+    const halfWidth = dimensions.width / 2;
+    const halfDepth = dimensions.depth / 2;
+    const corners: ThreeVector3[] = [];
 
-    const fit = Math.max(
-      1,
-      1 / Math.max(aspect, 0.1)
-    );
-
-    const distance = sceneSize * fit;
-
-    switch (view) {
-      case "top":
-        camera.position.set(
-          0,
-          distance * 1.5,
-          0.01
-        );
-        break;
-
-      case "front":
-        camera.position.set(
-          0,
-          distance * 0.55,
-          distance * 1.35
-        );
-        break;
-
-      default:
-        camera.position.set(
-          distance * 0.85,
-          distance * 0.9,
-          distance * 1.05
-        );
-        break;
+    for (const x of [-halfWidth, halfWidth]) {
+      for (const z of [-halfDepth, halfDepth]) {
+        corners.push(new ThreeVector3(x, -0.24, z));
+        // Only the left and back edges have walls.
+        if (x < 0 || z < 0) corners.push(new ThreeVector3(x, WALL_HEIGHT, z));
+      }
     }
 
-    camera.up.set(0, 1, 0);
+    // At each corner, account for perspective and leave a margin on each edge.
+    function fitAxis(axis: ThreeVector3, slope: number) {
+      let min = Infinity;
+      let max = -Infinity;
+      for (const corner of corners) {
+        const offset = corner.dot(axis);
+        const depth = corner.dot(direction) * slope;
+        min = Math.min(min, offset - depth);
+        max = Math.max(max, offset + depth);
+      }
+      return { center: (min + max) / 2, distance: (max - min) / (2 * slope) };
+    }
+
+    const slope = Math.tan((camera.fov * Math.PI) / 360) * 0.91;
+    const horizontal = fitAxis(right, slope * aspect);
+    const vertical = fitAxis(up, slope);
+    const target = right.multiplyScalar(horizontal.center)
+      .addScaledVector(up, vertical.center);
+    const distance = Math.max(horizontal.distance, vertical.distance);
+
+    camera.position.copy(target).addScaledVector(direction, distance);
     camera.lookAt(target);
     camera.zoom = 1;
 
@@ -300,7 +305,7 @@ function SceneCamera({
     invalidate();
   }, [
     camera,
-    sceneSize,
+    aspect,
     dimensions.width,
     dimensions.depth,
     size.width,
@@ -320,7 +325,7 @@ function SceneCamera({
       enablePan
       enableZoom
       minDistance={3}
-      maxDistance={sceneSize * 8}
+      maxDistance={sceneSize * Math.max(8, 2 / (aspect || 1))}
       minZoom={0.5}
       maxZoom={3}
       minPolarAngle={0}
@@ -452,6 +457,7 @@ const SceneTable = memo(function SceneTable({
   shadows,
   onSelect,
 }: SceneTableProps) {
+  const detailedLabel = selected || showAIIndicators;
   const position = useMemo(
     () =>
       toWorldPosition(
@@ -513,10 +519,11 @@ const SceneTable = memo(function SceneTable({
             table={table}
             position={[
               0,
-              tableDimensions.height + 0.45,
+              tableDimensions.height + 0.8,
               0,
             ]}
-            mode="auto"
+            mode={detailedLabel ? "detailed" : "compact"}
+            distanceFactor={detailedLabel ? 13 : 16}
             selected={selected}
             connected={connected}
             showGuests
@@ -584,6 +591,7 @@ function RestaurantWorld({
         dimensions={dimensions}
         zones={zones}
         floorMaterial="oak"
+        wallHeight={WALL_HEIGHT}
         showWalls
         showWindows
         showEntrance={false}
@@ -619,12 +627,7 @@ function RestaurantWorld({
         <ContactShadows
           position={[0, 0.015, 0]}
           opacity={0.25}
-          scale={
-            Math.max(
-              dimensions.width,
-              dimensions.depth
-            ) + 4
-          }
+          scale={[dimensions.width, dimensions.depth]}
           blur={2.5}
           far={4}
           resolution={256}
@@ -689,7 +692,9 @@ function SceneToggle({
       </span>
     </label>
   );
-}export function RestaurantScene({
+}
+
+export function RestaurantScene({
   tables,
   zones = EMPTY_ZONES,
   width,
@@ -704,6 +709,7 @@ function SceneToggle({
   showChairs = true,
   showAIIndicators = false,
   showShadows = true,
+  expanded = false,
   className = "",
 }: RestaurantSceneProps) {
   const [cameraView, setCameraView] =
@@ -925,7 +931,13 @@ function SceneToggle({
         </div>
       )}
 
-      <div className="relative isolate h-[360px] w-full min-w-0 overflow-hidden bg-[#EAE7E1] sm:h-[480px] lg:h-[540px] 2xl:h-[640px]">
+      <div
+        className={`relative isolate w-full min-w-0 overflow-hidden bg-[#EAE7E1] ${
+          expanded
+            ? "h-[78dvh] min-h-[420px] sm:min-h-[520px] lg:min-h-[580px] 2xl:min-h-[640px]"
+            : "h-[360px] sm:h-[440px] lg:h-[500px] 2xl:h-[560px]"
+        }`}
+      >
         {initialLoading ? (
           <SceneLoader
             mode="initializing"
