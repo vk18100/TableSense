@@ -36,11 +36,25 @@ class Pipeline:
         self.zoom_checks = 0
         self.zoom_hits = 0
 
+    def _ready_for_zoom(self, machine: TableStateMachine, count: int, t: float) -> bool:
+        if not count or machine.state == "EATING":
+            return False
+        # Allow early crops for groups only when the last smoothed count agrees.
+        if count >= 2 and machine.people >= 2:
+            return True
+
+        # A person briefly servicing a table can expose permanent tabletop items.
+        # Wait two observation windows after seating before adding solo crop evidence.
+        return (
+            machine.state == "OCCUPIED"
+            and machine.people > 0
+            and t - machine.since >= 2 * self.cfg.window_seconds
+        )
+
     def _next_table(self, t, people, dishes):
-        # Start during the seating hold. Waiting until OCCUPIED can miss a short visit.
         eligible = []
         for key, machine in self.machines.items():
-            if not people[key] or dishes[key] or machine.state == "EATING":
+            if dishes[key] or not self._ready_for_zoom(machine, people[key], t):
                 self._followups.pop(key, None)
                 continue
             if int(self._last_zoom.get(key, -1)) != int(t):

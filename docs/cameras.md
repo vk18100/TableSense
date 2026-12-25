@@ -58,7 +58,12 @@ For a connected camera PC, set `CAMERA_DISH_ZOOM=1` in its local
 `.env.cameras` file and restart the agent. Remove the setting and restart to turn it off.
 
 The agent checks a table only when it sees a person, misses dishes in the full
-frame and has yet to confirm **Eating**. It can check during the seating delay.
+frame and has yet to confirm **Eating**. Groups can be checked during seating
+when both the latest and smoothed counts show at least two people. For a single
+person the agent waits two observation windows (six seconds with the demo
+settings) after **Occupied** before checking a crop. Full-frame evidence
+still counts immediately. This reduces false meal alerts during brief service
+visits. It cannot distinguish a staff member who stays longer from a guest.
 It runs at most one crop per analysis and one per table per video second.
 Busy scenes can leave fewer samples per table. The crop predictor loads a separate
 copy of the same weights on first use, so allow extra memory and processing time.

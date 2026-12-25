@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PRESET = ROOT / "vision/zones_restaurant_seating_v2.json"
 FRAME = np.zeros((720, 1280, 3), dtype=np.uint8)
 GUEST = (200, 500, 1, 0.9)
+PAIR = [GUEST, (250, 500, 2, 0.9)]
 CUP = (185, 180, 215, 220, 0.32)  # T03 crop starts at (0, 300).
 
 
@@ -37,16 +38,59 @@ class Detector:
         return self.boxes
 
 
+def replay_solo(*, zoom, stay=False, full_frame=False, duplicate=False):
+    """Simulate the short T06 visit with a dish-like object visible from 6s."""
+    cfg = yaml.safe_load((ROOT / "vision/config.yaml").read_text())
+    detector = Detector()
+    pipe = Pipeline(detector, Zones.load(PRESET), StateConfig.from_dict(cfg["state"]),
+                    dish_zoom=zoom)
+    left, top, *_ = pipe.zones.crop_bounds("T06", 1280, 720)
+    x, y = 380 - left, 265 - top
+    events = []
+    for i in range(1, 91):
+        detector.people = [(370, 240, 1, .9)] if i >= 4 and (stay or i <= 37) else []
+        if duplicate and i == 18:
+            detector.people.append((375, 245, 2, .8))
+        if i >= 18:
+            if full_frame:
+                detector.dishes = [(380, 265, .8)]
+            else:
+                detector.boxes = [(x-4, y-4, x+4, y+4, .8)]
+        for event in pipe.process(FRAME, i / 3):
+            events.append((round(i / 3, 1), event["state"]))
+    return events, pipe.zoom_checks
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_brief_solo_service_visit_cannot_gain_a_meal_from_zoom(duplicate):
+    baseline = replay_solo(zoom=False, duplicate=duplicate)
+    assert baseline == ([(7.3, "OCCUPIED"), (16.0, "FREE")], 0)
+    assert replay_solo(zoom=True, duplicate=duplicate) == baseline
+
+
+def test_solo_diner_can_still_benefit_from_zoom():
+    events, checks = replay_solo(zoom=True, stay=True)
+    assert [state for _, state in events] == ["OCCUPIED", "EATING"]
+    assert checks > 0
+
+
+def test_solo_full_frame_detections_keep_the_original_timing():
+    baseline = replay_solo(zoom=False, stay=True, full_frame=True)
+    assert baseline[0][-1][1] == "EATING"
+    assert replay_solo(zoom=True, stay=True, full_frame=True) == baseline
+
+
 def test_zoom_is_opt_in_and_ignores_empty_tables_queue_and_existing_dishes():
     detector = Detector()
-    detector.people = [GUEST]
+    detector.people = PAIR
     pipe = Pipeline(detector, Zones.load(PRESET))
     pipe.process(FRAME, 0)
+    pipe.process(FRAME, .5)
     pipe.dish_zoom = True
     detector.people = [(916, 249, 2, .9)]
     pipe.process(FRAME, 1)
     assert pipe.queue_count == 1
-    detector.people.append(GUEST)
+    detector.people.extend(PAIR)
     detector.dishes = [(200, 500, .5)]
     pipe.process(FRAME, 2)
     assert pipe.last_dishes["T03"] == 1
@@ -56,12 +100,13 @@ def test_zoom_is_opt_in_and_ignores_empty_tables_queue_and_existing_dishes():
 @pytest.mark.parametrize("preset", [PRESET, ROOT / "frontend/src/pages/management/demoZones.json"])
 def test_zoom_restores_coordinates_and_ignores_neighbours(preset):
     detector = Detector()
-    detector.people = [GUEST, (916, 249, 2, .9)]
+    detector.people = [*PAIR, (916, 249, 3, .9)]
     detector.boxes = [CUP, (420, 220, 440, 240, .99)]  # Inside the crop but on T02.
     pipe = Pipeline(detector, Zones.load(preset), dish_zoom=True)
+    pipe.process(FRAME, 0)
     pipe.process(FRAME, 1)
     assert detector.crops == [(420, 500, 3)]
-    assert pipe.last_counts["T03"] == pipe.queue_count == 1
+    assert pipe.last_counts["T03"] == 2 and pipe.queue_count == 1
     assert pipe.last_det.people == detector.people
     assert pipe.last_det.dishes == [(200, 500, .32)]
     assert pipe.last_det.boxes_dishes == [(185, 480, 215, 520, None)]
@@ -74,11 +119,12 @@ def test_scaled_zones_and_overlaps_use_the_same_assignment_as_full_frame():
                    "B": [(40, 0), (100, 0), (100, 60), (40, 60)]}, (100, 60))
     zones.set_frame_size(200, 120)
     detector = Detector()
-    detector.people = [(165, 50, 3, .9)]
+    detector.people = [(165, 50, 3, .9), (175, 50, 4, .9)]
     left, top, right, bottom = zones.crop_bounds("B", 200, 120)
     assert right == 200 and top == 0 and bottom == 120
     detector.boxes = [(x-left-5, 45, x-left+5, 55, .6) for x in (100, 170)]
     pipe = Pipeline(detector, zones, dish_zoom=True)
+    pipe.process(FRAME[:120, :200], 0)
     pipe.process(FRAME[:120, :200], 1)
     assert pipe.last_det.dishes == [(170, 50, .6)]
     assert pipe.last_dishes == {"A": 0, "B": 1}
@@ -86,10 +132,11 @@ def test_scaled_zones_and_overlaps_use_the_same_assignment_as_full_frame():
 
 def test_limit_to_one_crop_per_frame_and_rotate_between_eligible_tables():
     detector = Detector()
-    detector.people = [GUEST, (925, 370, 2, .9)]
+    detector.people = [*PAIR, (925, 370, 3, .9), (945, 370, 4, .9)]
     pipe = Pipeline(detector, Zones.load(PRESET), dish_zoom=True)
+    pipe.process(FRAME, 0)
     for i in range(6):
-        pipe.process(FRAME, i / 3)
+        pipe.process(FRAME, 1 + i / 3)
         assert len(detector.crops) == [1, 2, 2, 3, 4, 4][i]
     assert detector.crops[0] != detector.crops[1]
     assert detector.crops[:2] == detector.crops[2:]
@@ -143,7 +190,7 @@ def test_intermittent_cup_scores_during_seating(enabled, expected):
 
 def test_failed_crop_does_not_break_full_frame_or_retry(caplog):
     detector = Detector()
-    detector.people = [GUEST]
+    detector.people = PAIR
 
     def broken(crop):
         raise RuntimeError("private details")
