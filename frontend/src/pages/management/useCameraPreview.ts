@@ -6,7 +6,8 @@ type Picture = { key: string; jpeg: string };
 // Each line is one JPEG. A network chunk may contain partial or multiple frames.
 export function useCameraPreview(camera: string, revision: string) {
   const key = camera + "/" + revision;
-  const [picture, setPicture] = useState<Picture>();
+  const image = useRef<HTMLImageElement>(null);
+  const [firstFrame, setFirstFrame] = useState<Picture>();
   const [fps, setFps] = useState<number>();
   const loaded = useRef(0);
 
@@ -30,6 +31,7 @@ export function useCameraPreview(camera: string, revision: string) {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let partial = "";
+        let started = false;
         while (!request.signal.aborted) {
           const { value, done } = await reader.read();
           if (done || request.signal.aborted) break;
@@ -40,7 +42,14 @@ export function useCameraPreview(camera: string, revision: string) {
           if (jpeg && jpeg.length <= 350000 && jpeg.startsWith("/9j/")) {
             window.clearTimeout(timeout);
             timeout = window.setTimeout(() => request.abort(), 4000);
-            setPicture({ key, jpeg });
+            // React mounts the preview once. Updating only the image keeps the
+            // controls, zone editor and table list out of the frame loop.
+            if (!started || !image.current) {
+              setFirstFrame({ key, jpeg });
+              started = true;
+            } else {
+              image.current.src = "data:image/jpeg;base64," + jpeg;
+            }
           }
         }
       } catch {
@@ -49,7 +58,7 @@ export function useCameraPreview(camera: string, revision: string) {
         window.clearTimeout(timeout);
         request.abort();
         if (!stopped && controller === request) {
-          setPicture(undefined);
+          setFirstFrame(undefined);
           retry = window.setTimeout(connect, 3000);
         }
       }
@@ -59,7 +68,7 @@ export function useCameraPreview(camera: string, revision: string) {
       window.clearTimeout(retry);
       controller?.abort();
       controller = undefined;
-      setPicture(undefined);
+      setFirstFrame(undefined);
     }
     function visibility() {
       if (document.hidden) disconnect();
@@ -89,7 +98,8 @@ export function useCameraPreview(camera: string, revision: string) {
   }, [camera, key]);
 
   return {
-    jpeg: picture?.key === key ? picture.jpeg : null,
+    image,
+    firstJpeg: firstFrame?.key === key ? firstFrame.jpeg : null,
     fps,
     onLoad: () => { loaded.current++; },
   };

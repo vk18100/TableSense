@@ -25,6 +25,10 @@ cd ..
 
 **Preview** measures images loaded per second in the browser. The agent targets up to 15 fps and skips superseded images if the network or computer falls behind. **AI** measures completed analyses per second. The existing `process_fps` setting limits analysis, and actual throughput depends on the PC. Boxes and table labels update after each analysis. Fast movement can briefly put a box behind its subject. Boxes older than two seconds disappear.
 
+Preview encoding and detection have separate workers. The agent skips a preview if the previous JPEG is still being prepared. It keeps the original frame for detection and converts a frame only when a worker needs it. The browser updates the preview image independently of the camera controls.
+
+To compare performance, start detection and let the model warm up. Watch both counters for 30 seconds with the tab visible. Repeat with the same recording, zones and browser settings. The offline dish zoom tool measures how quickly the detector processes samples. Use the Cameras page to measure live preview performance.
+
 For lighter CPU use during practice, close the current session and run this from the project folder in Windows Command Prompt.
 
 ```cmd
