@@ -2,6 +2,7 @@
 import json
 import multiprocessing as mp
 import threading
+from types import SimpleNamespace
 from pathlib import Path
 
 import cv2
@@ -86,9 +87,12 @@ def test_capture_uses_existing_pipeline_and_privacy_gate(monkeypatch, tmp_path, 
         def get(self, _):
             return 10
 
-        def read(self):
+        def grab(self):
             self.left -= 1
-            return self.left >= 0, np.full((100,100,3), self.left + 1, np.uint8)
+            return self.left >= 0
+
+        def retrieve(self):
+            return True, np.full((100,100,3), self.left + 1, np.uint8)
 
         def release(self):
             pass
@@ -128,3 +132,85 @@ def test_capture_uses_existing_pipeline_and_privacy_gate(monkeypatch, tmp_path, 
     else:
         assert not images
     assert reports[-1]["status"] == "ended"
+
+
+def test_slow_preview_does_not_block_analysis_or_queue_images(monkeypatch):
+    """Hold the first JPEG until the last analysis. The preview must stay bounded."""
+    watching = threading.Event()
+    watching.set()
+    release = threading.Event()
+    encoding = threading.Event()
+    analyses = []
+    pictures = []
+    reports = []
+    sent = []
+    retrieved = []
+    # Use the recording clock. A slow test machine must not cause skipped frames.
+    monkeypatch.setattr(worker, "time", SimpleNamespace(monotonic=lambda: 0.0))
+
+    class Stream:
+        index = -1
+
+        def get(self, _):
+            return 30
+
+        def grab(self):
+            self.index += 1
+            if self.index == 1:
+                assert encoding.wait(3)
+            return self.index <= 20
+
+        def retrieve(self):
+            retrieved.append(self.index)
+            return True, self.index
+
+    def encode(frame, *_):
+        pictures.append(frame)
+        encoding.set()
+        assert release.wait(3)
+        return b"preview"
+
+    def analyze(_, frame, elapsed, watch):
+        analyses.append(frame)
+        if len(analyses) == 3:
+            watch.clear()
+            release.set()
+        return [frame], {}, None, None, elapsed
+
+    class Sink:
+        def send(self, message):
+            reports.extend(message.get("events", []))
+
+        def put(self, jpeg):
+            sent.append(jpeg)
+
+    monkeypatch.setattr(worker, "preview", encode)
+    monkeypatch.setattr(worker, "analyze", analyze)
+    stop = threading.Event()
+    # Cap playback waits while allowing the detector to run in its own thread.
+    wait = stop.wait
+    monkeypatch.setattr(stop, "wait", lambda delay: wait(min(delay, 0.01)))
+    sink = Sink()
+    assert worker.play(Stream(), True, object(), 3, True, watching, sink, stop, sink)
+    assert retrieved == analyses == reports == [0, 10, 20]
+    assert pictures == [0]
+    assert sent == []
+
+
+def test_sampling_clock_skips_missed_ticks_without_accumulating_drift():
+    assert worker.next_tick(0, 3) == pytest.approx(1/3)
+    assert worker.next_tick(0.41, 3) == pytest.approx(2/3)
+    assert worker.next_tick(1.0, 3) == pytest.approx(4/3)
+    assert worker.next_tick(2.17, 15) == pytest.approx(2.2)
+
+
+@pytest.mark.parametrize("video", [True, False])
+def test_retrieve_failure_stops_a_recording_or_requests_live_retry(video):
+    watch = threading.Event()
+    watch.set()
+    messages = []
+    stream = SimpleNamespace(get=lambda _: 30, grab=lambda: True, retrieve=lambda: (False, None))
+    sender = SimpleNamespace(send=messages.append)
+    finished = worker.play(stream, video, None, 15, False, watch, sender, threading.Event(), None)
+    assert finished is video
+    assert messages[-1]["status"] == ("camera_error" if video else "preview")

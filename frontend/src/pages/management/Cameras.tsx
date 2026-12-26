@@ -58,8 +58,8 @@ export default function Cameras() {
   const detecting = active && data?.mode === "detect";
   const playing = active && !network && (data.status === "preview" || data.status === "detecting");
   const stream = useCameraPreview(playing ? selected : "", data?.revision ?? "");
-  const streaming = !!stream.jpeg;
-  const jpeg = stream.jpeg ?? data?.jpeg;
+  const streaming = !!stream.firstJpeg;
+  const jpeg = stream.firstJpeg ?? data?.jpeg;
   const frame = playing && jpeg ? "data:image/jpeg;base64," + jpeg : "";
 
   useEffect(() => {
@@ -178,7 +178,9 @@ export default function Cameras() {
             </Badge>}
           </div>
           <div className="relative mx-4 flex aspect-video min-h-[190px] flex-col items-center justify-center overflow-hidden rounded-xl bg-neutral-900 text-center text-white">
-            {frame && camera ? <img alt={camera.name + " preview"} src={frame} onLoad={stream.onLoad} draggable={false} className="absolute inset-0 h-full w-full object-contain" /> :
+            {frame && camera ? <img key={data?.revision} ref={stream.image} alt={camera.name + " preview"}
+              src={frame} onLoad={stream.onLoad} decoding="async" draggable={false}
+              className="absolute inset-0 h-full w-full transform-gpu object-contain [contain:strict]" /> :
               <div className="flex max-w-sm flex-col items-center gap-3 p-5 text-sm leading-relaxed text-neutral-300">
                 <CameraIcon />
                 {active ? messages[data.status] ?? "Waiting for a fresh frame…" :
@@ -191,7 +193,11 @@ export default function Cameras() {
           {camera && <div className="flex flex-wrap items-center gap-2 p-4">
             {!active ? <Button disabled={!connected || busy || !!data.active} onClick={() => void send(control, {mode:"preview"})}>Open preview</Button> :
               <Button variant="outline" disabled={busy || !!network} onClick={() => void send(control, {mode:"stop"})}>Stop</Button>}
-            {preview && <Button variant="outline" disabled={busy} onClick={() => { setError(""); freeze(frame); setDialog("zones"); }}>Map zones</Button>}
+            {preview && <Button variant="outline" disabled={busy} onClick={() => {
+              setError("");
+              freeze(stream.image.current?.src || frame);
+              setDialog("zones");
+            }}>Map zones</Button>}
             {preview && <Button disabled={busy || !mapped.length} onClick={() => { setError(""); setPublish(false); setDialog("start"); }}>Start detection</Button>}
             {detecting && <Badge variant={data.publishing ? "success" : "info"}>{data.publishing ? "Updating Live Floor" : "Preview only"}</Badge>}
             {frame && <span className="ml-auto text-xs tabular-nums text-neutral-600">
