@@ -1,15 +1,14 @@
-﻿import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+﻿import { useLocation } from "react-router-dom";
 
 import { useAuth } from "../../hooks/useAuth";
 import { getNavigationGroups } from "../../config/navigation";
-import ConfirmDialog from "../common/ConfirmDialog";
 
 interface NavbarProps {
   notificationCount?: number;
   onMenuClick?: () => void;
   onNotificationsClick?: () => void;
   onProfileClick?: () => void;
+  onSignOut: () => void;
   className?: string;
 }
 
@@ -18,14 +17,12 @@ function Navbar({
   onMenuClick,
   onNotificationsClick,
   onProfileClick,
+  onSignOut,
   className = "",
 }: NavbarProps) {
-  const { user, logout, authEnabled } = useAuth();
+  const { user, authEnabled } = useAuth();
 
   const location = useLocation();
-  const navigate = useNavigate();
-
-  const [confirmLogout, setConfirmLogout] = useState(false);
 
   if (!user) return null;
 
@@ -49,16 +46,6 @@ function Navbar({
     month: "short",
     year: "numeric",
   }).format(new Date());
-
-  async function handleLogout() {
-    await logout();
-
-    setConfirmLogout(false);
-
-    navigate("/login", {
-      replace: true,
-    });
-  }
 
   return (
     <header
@@ -101,7 +88,6 @@ function Navbar({
 
       </div>
 
-
       {/* Navbar actions */}
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
@@ -115,7 +101,6 @@ function Navbar({
           <span>{formattedDate}</span>
 
         </div>
-
 
         {/* Notifications */}
 
@@ -139,7 +124,6 @@ function Navbar({
         </button>
 
         <div className="hidden h-8 w-px bg-neutral-200 sm:block" />
-
 
         {/* User profile */}
 
@@ -176,63 +160,35 @@ function Navbar({
 
         </button>
 
-
-        {/* Logout for manager and waiter */}
-
-        <button
-          type="button"
-          title={
-            authEnabled
-              ? "Logout"
-              : "Enable backend authentication first"
-          }
-          aria-label="Logout"
-          disabled={!authEnabled}
-          onClick={() => setConfirmLogout(true)}
-          className="
-            !m-0 !flex !h-10 shrink-0
-            items-center justify-center gap-2
-            !rounded-xl !border !border-solid
-            !border-red-200 !bg-white
-            !px-3 !py-0
-            text-sm font-semibold !text-red-600
-            !shadow-none transition
-            hover:!bg-red-50
-            disabled:cursor-not-allowed
-            disabled:opacity-50
-          "
-        >
-
-          <LogoutIcon />
-
-          <span className="hidden sm:inline">
-            Logout
-          </span>
-
-        </button>
-
+        {authEnabled && (
+          <button
+            type="button"
+            title="Sign out"
+            aria-label="Sign out"
+            onClick={onSignOut}
+            className="
+              !m-0 !flex !h-10 shrink-0
+              items-center justify-center gap-2
+              !rounded-xl !border !border-solid
+              !border-neutral-200 !bg-white
+              !px-3 !py-0
+              text-sm font-semibold !text-neutral-700
+              !shadow-none transition
+              hover:!bg-brand-50 hover:!text-brand-700
+            "
+          >
+            <LogoutIcon />
+            <span className="hidden sm:inline">
+              Sign out
+            </span>
+          </button>
+        )}
       </div>
-
-
-      {/* Logout confirmation */}
-
-      <ConfirmDialog
-        open={confirmLogout}
-        title="Logout from TableSense?"
-        message="Your current session will end. You can sign in again whenever you need to."
-        confirmText="Logout"
-        cancelText="Cancel"
-        variant="danger"
-        onConfirm={handleLogout}
-        onCancel={() => setConfirmLogout(false)}
-      />
-
     </header>
   );
 }
 
-
-function LogoutIcon() {
+export function LogoutIcon() {
   return (
     <svg
       className="h-5 w-5 shrink-0"
@@ -250,7 +206,6 @@ function LogoutIcon() {
   );
 }
 
-
 function MenuIcon() {
   return (
     <svg
@@ -266,7 +221,6 @@ function MenuIcon() {
     </svg>
   );
 }
-
 
 function BellIcon() {
   return (
@@ -286,7 +240,6 @@ function BellIcon() {
   );
 }
 
-
 function CalendarIcon() {
   return (
     <svg
@@ -304,7 +257,6 @@ function CalendarIcon() {
     </svg>
   );
 }
-
 
 function ChevronIcon() {
   return (

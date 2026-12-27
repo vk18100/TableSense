@@ -1,12 +1,12 @@
-﻿import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+﻿import { useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
 
 import { useAuth } from "../../hooks/useAuth";
-import ConfirmDialog from "../common/ConfirmDialog";
 
 interface ProfileMenuProps {
   open: boolean;
   onClose: () => void;
+  onSignOut: () => void;
   className?: string;
 }
 
@@ -36,16 +36,15 @@ const menuItemClassName =
 function ProfileMenu({
   open,
   onClose,
+  onSignOut,
   className = "",
 }: ProfileMenuProps) {
-  const { user, logout, authEnabled } = useAuth();
-  const navigate = useNavigate();
+  const { user, authEnabled } = useAuth();
 
   const menuRef = useRef<HTMLDivElement>(null);
-  const [confirmLogout, setConfirmLogout] = useState(false);
 
   useEffect(() => {
-    if (!open || confirmLogout) return;
+    if (!open) return;
 
     function handleOutsideClick(event: PointerEvent) {
       const target = event.target;
@@ -71,7 +70,7 @@ function ProfileMenu({
       document.removeEventListener("pointerdown", handleOutsideClick);
       document.removeEventListener("keydown", handleEscape);
     };
-  }, [open, onClose, confirmLogout]);
+  }, [open, onClose]);
 
   if (!user) return null;
 
@@ -83,15 +82,6 @@ function ProfileMenu({
       : user.role === "waiter"
         ? "Waiter"
         : user.role;
-
-  async function handleLogout() {
-    await logout();
-
-    setConfirmLogout(false);
-    onClose();
-
-    navigate("/login", { replace: true });
-  }
 
   return (
     <>
@@ -153,7 +143,7 @@ function ProfileMenu({
             <div className="border-t border-neutral-200 p-2">
               <button
                 type="button"
-                onClick={() => setConfirmLogout(true)}
+                onClick={onSignOut}
                 className="flex min-h-[44px] w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-3 py-2.5 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-500 motion-reduce:transition-none"
               >
                 <MenuIcon name="logout" />
@@ -162,19 +152,6 @@ function ProfileMenu({
             </div>
           )}
         </div>
-      )}
-
-      {authEnabled && (
-        <ConfirmDialog
-          open={confirmLogout}
-          title="Sign out?"
-          message="Are you sure you want to sign out of your account?"
-          confirmText="Sign out"
-          cancelText="Cancel"
-          variant="danger"
-          onConfirm={handleLogout}
-          onCancel={() => setConfirmLogout(false)}
-        />
       )}
     </>
   );

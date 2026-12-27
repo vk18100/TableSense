@@ -9,7 +9,7 @@ import {
 
 import type { ReactNode } from "react";
 
-import { getToken } from "./api";
+import { expireSession, getToken } from "./api";
 import { useAuth } from "./auth";
 
 import { tableService } from "./services/table.service";
@@ -67,9 +67,7 @@ export function useLive(): LiveContextValue {
 // Build the original backend WebSocket URL.
 // Keep authentication tokens on the same origin.
 
-function getWebSocketUrl(
-  authEnabled: boolean
-): string {
+function getWebSocketUrl(token: string): string {
   const url = new URL(
     WEBSOCKET_CONFIG.path,
     window.location.origin
@@ -80,9 +78,7 @@ function getWebSocketUrl(
       ? "wss:"
       : "ws:";
 
-  const token = getToken();
-
-  if (authEnabled && token) {
+  if (token) {
     url.searchParams.set("token", token);
   }
 
@@ -680,10 +676,8 @@ export function LiveProvider({
 
       closeSocket();
 
-      if (
-        authEnabled &&
-        !getToken()
-      ) {
+      const token = authEnabled ? getToken() : "";
+      if (authEnabled && !token) {
         unauthorized = true;
 
         updateConnection("unauthorized", {
@@ -712,7 +706,7 @@ export function LiveProvider({
 
       try {
         current = new WebSocket(
-          getWebSocketUrl(authEnabled)
+          getWebSocketUrl(token)
         );
       } catch {
         updateConnection("error", {
@@ -879,6 +873,7 @@ export function LiveProvider({
           event.code ===
           WEBSOCKET_CONFIG.unauthorizedCloseCode
         ) {
+          expireSession(token);
           unauthorized = true;
 
           updateConnection("unauthorized", {

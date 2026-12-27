@@ -1,4 +1,4 @@
-const TOKEN_KEY = "ts_token";
+export const TOKEN_KEY = "ts_token";
 
 interface ApiOptions {
   method?: string;
@@ -55,6 +55,12 @@ function isRecord(
     value !== null &&
     !Array.isArray(value)
   );
+}
+
+export function expireSession(token: string): void {
+  if (!token || getToken() !== token) return;
+  clearToken();
+  window.dispatchEvent(new Event("ts-logout"));
 }
 
 function getErrorMessage(
@@ -236,18 +242,9 @@ async function api<T = unknown>(
     );
   }
 
-  // An outdated request must not invalidate a newer session.
-  if (
-    response.status === 401 &&
-    url.pathname !== "/api/login" &&
-    token &&
-    getToken() === token
-  ) {
-    clearToken();
-
-    window.dispatchEvent(
-      new Event("ts-logout")
-    );
+  // A response from an older session must not sign out a new account.
+  if (response.status === 401 && url.pathname !== "/api/login") {
+    expireSession(token);
   }
 
   if (!response.ok) {

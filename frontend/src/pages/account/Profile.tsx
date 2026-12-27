@@ -8,7 +8,6 @@ import {
 import {
   Link,
   useLocation,
-  useNavigate,
 } from "react-router-dom";
 
 import { api } from "../../api";
@@ -759,7 +758,6 @@ function SecurityPage({
   isManager: boolean;
 }) {
   const { logout } = useAuth();
-  const navigate = useNavigate();
 
   const [sessions, setSessions] =
     useState<Session[] | null>(null);
@@ -929,14 +927,6 @@ function SecurityPage({
     }
   }
 
-  async function signOut() {
-    await logout();
-
-    if (mountedRef.current) {
-      navigate("/login", { replace: true });
-    }
-  }
-
   function changePassword(
     event: FormEvent<HTMLFormElement>
   ) {
@@ -1002,7 +992,7 @@ function SecurityPage({
         setNewPassword("");
         setConfirmation("");
 
-        await signOut();
+        await logout();
       },
       "Unable to change your password. Check your current password and try again."
     );
@@ -1049,7 +1039,7 @@ function SecurityPage({
         }
 
         if (revokeAll) {
-          await signOut();
+          await logout();
           return;
         }
 

@@ -11,8 +11,9 @@ import DashboardLayout from "../layouts/DashboardLayout";
 import ErrorBoundary from "../components/common/ErrorBoundary";
 import PageLoader from "../components/common/PageLoader";
 
+import Login from "../pages/auth/Login";
+
 // Authentication pages
-const Login = lazy(() => import("../pages/auth/Login"));
 const Register = lazy(() => import("../pages/auth/Register"));
 
 const OAuthComplete = lazy(

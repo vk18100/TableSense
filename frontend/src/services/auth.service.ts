@@ -9,7 +9,8 @@ import type {
 } from "../types/auth.types";
 
 async function login(
-  credentials: LoginRequest
+  credentials: LoginRequest,
+  signal?: AbortSignal
 ): Promise<LoginResponse> {
   const username = credentials.username.trim();
 
@@ -19,6 +20,7 @@ async function login(
 
   return api<LoginResponse>(endpoints.auth.login, {
     method: "POST",
+    signal,
     body: {
       username,
       password: credentials.password,

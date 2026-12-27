@@ -152,6 +152,7 @@ export function Register() {
 
       navigate("/login", {
         replace: true,
+        state: { registered: true },
       });
     } catch (err) {
       setError(

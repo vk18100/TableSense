@@ -37,15 +37,21 @@ export interface AuthHealthResponse {
 
 // Authentication context
 
+export type SessionNotice = "signed-out" | "local-only" | "expired" | null;
+
 export interface AuthContextValue {
   user: User | null;
 
   ready: boolean;
   authEnabled: boolean;
+  notice: SessionNotice;
+  restoreFailed: boolean;
+  retrySession: () => Promise<void>;
 
   login: (
     username: string,
-    password: string
+    password: string,
+    signal?: AbortSignal
   ) => Promise<void>;
 
   logout: () => Promise<void>;

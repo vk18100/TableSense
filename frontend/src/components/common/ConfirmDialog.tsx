@@ -1,10 +1,11 @@
-﻿import { useEffect, useId, useRef, useState } from "react";
+﻿import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import Button from "../ui/Button";
 
 interface ConfirmDialogProps {
   open: boolean;
   title?: string;
+  icon?: ReactNode;
   message: string;
   confirmText?: string;
   cancelText?: string;
@@ -16,6 +17,7 @@ interface ConfirmDialogProps {
 function ConfirmDialog({
   open,
   title = "Confirm action",
+  icon,
   message,
   confirmText = "Confirm",
   cancelText = "Cancel",
@@ -81,7 +83,7 @@ function ConfirmDialog({
         handleCancel();
       }}
       className="
-        fixed inset-0 m-auto
+        fixed inset-0 m-auto motion-safe:open:animate-fade-in
         max-h-[calc(100dvh-2rem)]
         w-[calc(100%-2rem)] max-w-md
         overflow-y-auto rounded-panel border-0
@@ -97,7 +99,7 @@ function ConfirmDialog({
               : "bg-brand-50 text-brand-500"
           }`}
         >
-          <DialogIcon isDanger={isDanger} />
+          {icon ?? <DialogIcon isDanger={isDanger} />}
         </div>
 
         <h2

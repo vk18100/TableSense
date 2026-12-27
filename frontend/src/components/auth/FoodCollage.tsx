@@ -43,7 +43,7 @@ export function FoodCollage({
           aria-hidden="true"
         />
 
-        <h2 className="max-w-xl break-words text-2xl font-bold leading-tight tracking-tight text-white sm:text-3xl xl:text-4xl 2xl:text-5xl">
+        <h2 className="max-w-xl text-balance break-words text-2xl font-bold leading-tight tracking-tight text-white sm:text-3xl xl:text-4xl 2xl:text-5xl">
           {heading}
         </h2>
 
