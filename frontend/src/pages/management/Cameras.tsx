@@ -57,10 +57,9 @@ export default function Cameras() {
   const active = !!camera && camera.id === data?.active;
   const detecting = active && data?.mode === "detect";
   const playing = active && !network && (data.status === "preview" || data.status === "detecting");
-  const stream = useCameraPreview(playing ? selected : "", data?.revision ?? "");
-  const streaming = !!stream.firstJpeg;
-  const jpeg = stream.firstJpeg ?? data?.jpeg;
-  const frame = playing && jpeg ? "data:image/jpeg;base64," + jpeg : "";
+  const stream = useCameraPreview(playing ? selected : "", data?.revision ?? "", data);
+  const { streaming } = stream;
+  const frame = playing && stream.ready;
 
   useEffect(() => {
     let timer = 0;
@@ -120,7 +119,7 @@ export default function Cameras() {
   const connected = online && data.sources.some(s => s.key === camera?.source);
   const mapped = data?.tables.filter(key => camera?.mapping.zones[key]) ?? [];
   const allowPublish = !!data?.can_publish && (camera?.kind !== "video" || data.local_demo);
-  const preview = !!frame && data?.status === "preview";
+  const preview = frame && data?.status === "preview";
   const cameraPath = "/" + selected;
   const control = cameraPath + "/control";
   function close() {
@@ -178,9 +177,10 @@ export default function Cameras() {
             </Badge>}
           </div>
           <div className="relative mx-4 flex aspect-video min-h-[190px] flex-col items-center justify-center overflow-hidden rounded-xl bg-neutral-900 text-center text-white">
-            {frame && camera ? <img key={data?.revision} ref={stream.image} alt={camera.name + " preview"}
-              src={frame} onLoad={stream.onLoad} decoding="async" draggable={false}
-              className="absolute inset-0 h-full w-full transform-gpu object-contain [contain:strict]" /> :
+            {playing && camera && <canvas key={data.revision} ref={stream.canvas}
+              role="img" aria-label={camera.name + " preview"}
+              className={"absolute inset-0 h-full w-full object-contain" + (frame ? "" : " invisible")} />}
+            {!frame &&
               <div className="flex max-w-sm flex-col items-center gap-3 p-5 text-sm leading-relaxed text-neutral-300">
                 <CameraIcon />
                 {active ? messages[data.status] ?? "Waiting for a fresh frame…" :
@@ -195,7 +195,8 @@ export default function Cameras() {
               <Button variant="outline" disabled={busy || !!network} onClick={() => void send(control, {mode:"stop"})}>Stop</Button>}
             {preview && <Button variant="outline" disabled={busy} onClick={() => {
               setError("");
-              freeze(stream.image.current?.src || frame);
+              if (!stream.lastFrame.current) return;
+              freeze(stream.lastFrame.current);
               setDialog("zones");
             }}>Map zones</Button>}
             {preview && <Button disabled={busy || !mapped.length} onClick={() => { setError(""); setPublish(false); setDialog("start"); }}>Start detection</Button>}
