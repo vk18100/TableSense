@@ -23,7 +23,9 @@ cd ..
 
 ## Preview and detection speed
 
-**Preview** measures images loaded per second in the browser. The agent targets up to 15 fps and skips superseded images if the network or computer falls behind. **AI** measures completed analyses per second. The existing `process_fps` setting limits analysis, and actual throughput depends on the PC. Boxes and table labels update after each analysis. Fast movement can briefly put a box behind its subject. Boxes older than two seconds disappear.
+**Preview** counts frames drawn per second in the browser. The agent targets up to 15 fps. The browser keeps the current frame visible until it finishes decoding the next one. If decoding falls behind, only the newest waiting frame is kept. **Map zones** freezes the last frame shown.
+
+**AI** measures completed analyses per second. The existing `process_fps` setting limits analysis, and actual throughput depends on the PC. Boxes and table labels update after each analysis. Fast movement can briefly put a box behind its subject. Boxes older than two seconds disappear.
 
 Preview encoding and detection have separate workers. The agent skips a preview if the previous JPEG is still being prepared. It keeps the original frame for detection and converts a frame only when a worker needs it. The browser updates the preview image independently of the camera controls.
 
@@ -37,7 +39,7 @@ For lighter CPU use during practice, close the current session and run this from
 
 This caps the detector input at 640 pixels for this session. It uses the same weights and can miss small dishes or distant guests. Run normally to use the original input size. Compare counts with your footage before relying on this mode.
 
-The browser requests an authenticated stream under `/api/cameras/{id}/preview`. Leave response buffering off for this path. If a proxy interrupts streaming, the dashboard uses periodic snapshots while reconnecting.
+The browser requests an authenticated stream under `/api/cameras/{id}/preview`. Leave response buffering off for this path. If the stream ends or stalls, the dashboard requests snapshots while reconnecting. If neither source supplies a readable image for four seconds, the browser hides the old frame. Hiding the tab or stopping the camera clears the preview immediately.
 
 ## Optional dish zoom
 
@@ -92,3 +94,14 @@ The PC initiates the connection. Leave the camera on its private network. No inb
 - A preview expires about 20 seconds after the last viewer leaves. Detection keeps running until explicitly stopped, the recording ends or the agent disconnects. Reconnecting requires a new preview and manual start. There is no event replay across outages.
 - The PC calls the existing YOLO detector, zone mapper and state machines. It draws overlays at preview resolution. The server accepts mapped events and uses the existing live store, visits, queue and WebSocket snapshots. Detection quality depends on the camera angle, local weights and zones. The agent does not add staff recognition.
 - For an offline PC, check the API URL, matching key, authentication and whether another PC is already connected. For camera errors, verify the source locally and restart the agent after changing source settings. For model errors, check the weights and vision dependencies on the PC. To change a saved mapping, stop detection, reopen preview and edit the zones.
+
+## Check preview rendering offline
+
+From the project root, run this optional browser test after installing the frontend dependencies. It uses synthetic frames and a simulated API. No camera, credentials or model files are needed.
+
+```sh
+npm --prefix frontend run build
+python -m pip install playwright
+python -m playwright install chromium
+python -m tools.check_camera_preview
+```
