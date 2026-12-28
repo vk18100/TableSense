@@ -165,7 +165,7 @@ export default function Cameras() {
       {!dialog && feedback}
       {data && !online && !network && <section className="rounded-xl border border-solid border-orange-200 bg-orange-50 p-5 text-sm leading-relaxed text-orange-950">
         <strong>{data.configured ? "Connect the restaurant PC" : "Set up the camera connection"}</strong>
-        <p className="!mb-0 !mt-1">{!data.configured && "Set CAMERA_AGENT_KEY on the server and on the restaurant PC. "}
+        <p className="!mb-0 !mt-1">{!data.configured && "Ask the owner to create a camera key in Settings and enter it on the restaurant PC. "}
           Choose Add camera for setup instructions. This page reconnects automatically.</p>
       </section>}
       {data && <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_285px]">
@@ -247,7 +247,7 @@ export default function Cameras() {
           <ol className="list-decimal space-y-4 pl-5 text-sm leading-relaxed">
             <li>Open the TableSense folder on the restaurant PC and activate its Python environment.</li>
             <li>Run <code className="break-all">python -m camera_agent.setup</code>. Choose RTSP, webcam or a local recording.</li>
-            <li>On first setup, set the same <code>CAMERA_AGENT_KEY</code> on the API and PC. Keep the camera address on the PC.</li>
+            <li>Use the camera key from <Link to="/settings">Settings</Link> when prompted on the PC. Keep the camera address on the PC.</li>
             <li>Start or restart <code className="break-all">python -m camera_agent</code>. Come back here and choose Add camera.</li>
           </ol>}
         <Button className="mt-5" fullWidth onClick={close}>Done</Button>

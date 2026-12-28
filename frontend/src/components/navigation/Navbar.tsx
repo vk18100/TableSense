@@ -76,8 +76,8 @@ function Navbar({
 
         <div className="min-w-0">
 
-          <p className="mb-1 mt-0 hidden text-xs text-muted sm:block">
-            Restaurant workspace
+          <p className="mb-1 mt-0 hidden truncate text-xs text-muted sm:block">
+            {user.restaurant_name || "Restaurant workspace"}
           </p>
 
           <h1 className="m-0 truncate text-lg font-bold tracking-tight text-heading sm:text-xl">
@@ -147,7 +147,7 @@ function Navbar({
             </span>
 
             <span className="mt-1 block text-xs capitalize text-muted">
-              {user.role}
+              {user.is_owner ? "Owner" : user.role}
             </span>
 
           </span>

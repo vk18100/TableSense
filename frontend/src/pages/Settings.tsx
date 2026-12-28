@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 
+import WorkspaceSetup from "../components/management/WorkspaceSetup";
 import { api } from "../api";
 import { useAuth } from "../hooks/useAuth";
 
@@ -687,6 +688,8 @@ export function Settings() {
         </div>
       )}
 
+
+      {authEnabled && user?.role === "manager" && <WorkspaceSetup />}
 
       {loading && !draft ? (
 

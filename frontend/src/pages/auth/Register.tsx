@@ -175,11 +175,11 @@ export function Register() {
           </p>
 
           <h1 className="!mb-0 !mt-2 text-2xl font-bold tracking-tight text-neutral-900 sm:text-3xl">
-            Create your account
+            Join your team
           </h1>
 
           <p className="!mb-0 !mt-2 text-sm leading-relaxed text-neutral-500">
-            Join your restaurant workspace.
+            Use the email address your manager invited.
           </p>
         </div>
 
@@ -370,7 +370,7 @@ export function Register() {
               id="invite-code"
               name="inviteCode"
               type="password"
-              autoComplete="off"
+              autoComplete="one-time-code"
               autoCapitalize="none"
               spellCheck={false}
               placeholder="Enter your invitation code"
@@ -389,7 +389,7 @@ export function Register() {
               id="invitation-hint"
               className="!m-0 text-xs leading-relaxed text-neutral-500"
             >
-              Provided by your restaurant administrator.
+              Paste the one-time code from your invitation.
             </p>
           </div>
 

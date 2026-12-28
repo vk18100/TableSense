@@ -15,6 +15,7 @@ import Login from "../pages/auth/Login";
 
 // Authentication pages
 const ForgotPassword = lazy(() => import("../pages/auth/ForgotPassword"));
+const CreateRestaurant = lazy(() => import("../pages/auth/CreateRestaurant"));
 const Register = lazy(() => import("../pages/auth/Register"));
 
 const OAuthComplete = lazy(
@@ -99,6 +100,7 @@ export function AppRoutes() {
           <Route element={<PublicRoute />}>
             <Route path="/login" element={<Login />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/create-restaurant" element={<CreateRestaurant />} />
             <Route path="/register" element={<Register />} />
           </Route>
 

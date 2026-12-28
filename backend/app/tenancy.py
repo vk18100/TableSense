@@ -1,0 +1,79 @@
+"""Restaurant scoping for authenticated requests, camera agents and existing data."""
+import hashlib
+
+from sqlalchemy import inspect, select, text
+
+from .db import Base
+from .models import Restaurant, User
+
+LEGACY = 1
+
+
+def bind(db, restaurant_id: int):
+    if not isinstance(restaurant_id, int) or restaurant_id < 1:
+        raise RuntimeError("Invalid restaurant")
+    current = db.info.get("restaurant_id")
+    if current is not None and current != restaurant_id:
+        raise RuntimeError("Cannot switch a database session to another restaurant")
+    db.info["restaurant_id"] = restaurant_id
+
+
+def scope(db) -> int:
+    # Standalone import scripts use the original floor. HTTP sessions start unbound.
+    rid = db.info.get("restaurant_id", LEGACY)
+    if rid is None:
+        raise RuntimeError("Restaurant required")
+    return rid
+
+
+def key_hash(secret: str) -> str:
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def initialize_schema(engine):
+    """Additive bootstrap for SQLite and PostgreSQL, before any ORM reads."""
+    with engine.begin() as conn:
+        metadata = inspect(conn)
+        for table, additions in {
+            "users": {"restaurant_id": "INTEGER NOT NULL DEFAULT 1",
+                      "is_owner": "BOOLEAN NOT NULL DEFAULT FALSE",
+                      "disabled": "BOOLEAN NOT NULL DEFAULT FALSE"},
+            "events": {"restaurant_id": "INTEGER NOT NULL DEFAULT 1"},
+            "visits": {"restaurant_id": "INTEGER NOT NULL DEFAULT 1"},
+            "push_subscriptions": {"restaurant_id": "INTEGER NOT NULL DEFAULT 1", "user_id": "INTEGER",
+                                   "session_id": "VARCHAR(64)"},
+        }.items():
+            if not metadata.has_table(table):
+                continue
+            existing = {c["name"] for c in metadata.get_columns(table)}
+            for key, definition in additions.items():
+                if key not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {key} {definition}"))
+        Base.metadata.create_all(conn)
+        for table in ("visits", "events"):
+            conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_restaurant_table ON {table} (restaurant_id, table_id)"))
+
+
+def bootstrap_restaurant(db):
+    if db.get(Restaurant, LEGACY):
+        return
+    restaurant = Restaurant(id=LEGACY, name="Restaurant workspace")
+    db.add(restaurant)
+    db.flush()
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT setval(pg_get_serial_sequence('restaurants', 'id'), "
+                        "(SELECT max(id) FROM restaurants))"))
+    # Copy the three tables with formerly global unique keys. Keep the originals for backup.
+    metadata = inspect(db.connection())
+    for source, target, columns in [
+        ("settings", "restaurant_settings", "key, value"),
+        ("cleaning_assignments", "restaurant_cleaning", "table_id, waiter_username, assigned_at"),
+        ("camera_profiles", "restaurant_cameras", "id, name, source, kind, mapping"),
+    ]:
+        if metadata.has_table(source):
+            db.execute(text(f"INSERT INTO {target} (restaurant_id, {columns}) SELECT 1, {columns} FROM {source}"))
+    owner = db.scalar(select(User).filter_by(restaurant_id=LEGACY, role="manager", disabled=False)
+                      .order_by((User.username == "manager").desc(), User.id).limit(1))
+    if owner:
+        owner.is_owner = True
+    db.commit()

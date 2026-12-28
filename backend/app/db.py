@@ -14,6 +14,7 @@ class Base(DeclarativeBase):
 
 def get_db():
     db = SessionLocal()
+    db.info["restaurant_id"] = None
     try:
         yield db
     finally:

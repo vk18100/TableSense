@@ -14,10 +14,8 @@ export interface LoginRequest {
 
 // Login response returned by the backend
 
-export interface LoginResponse {
+export interface LoginResponse extends User {
   token: string;
-  username: string;
-  role: UserRole;
 }
 
 
@@ -31,6 +29,7 @@ export type CurrentUserResponse = User;
 export interface AuthHealthResponse {
   ok: boolean;
   auth_enabled: boolean;
+  restaurant_signup?: boolean;
   time: string;
 }
 
@@ -44,6 +43,7 @@ export interface AuthContextValue {
 
   ready: boolean;
   authEnabled: boolean;
+  restaurantSignup: boolean;
   notice: SessionNotice;
   restoreFailed: boolean;
   retrySession: () => Promise<void>;

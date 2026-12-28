@@ -15,17 +15,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import analytics, config
-from .alerts import engine as alert_engine, hub, push_all, snapshot_message
-from .db import Base, SessionLocal, engine, get_db
-from .live import apply_event, get_settings, layout, store, utcnow
-from .models import CleaningAssignment, PushSub, Setting, User, Visit
+from .alerts import alerts_for, reset_engines, hub, push_all, snapshot_message, visible
+from .tenancy import LEGACY, bind, scope, bootstrap_restaurant, initialize_schema
+from .db import SessionLocal, engine, get_db
+from .live import apply_event, get_settings, layout, store_for, reset_stores, utcnow
+from .models import CleaningAssignment, PushSub, Setting, User, Visit, Restaurant
 from .schemas import EventIn, HeartbeatIn, LoginIn, PushSubIn, SettingsIn
 from .security import (
     check_ingest_key, current_user, decode_token,
-    hash_password, make_token, require_role, verify_password, issue_session, record_activity
+    hash_password, make_token, require_role, verify_password, issue_session, record_activity, identity
 )
 
 from .accounts import router as accounts_router
+from .workspaces import router as workspace_router, signup_allowed
 from .recovery import router as recovery_router
 from .camera_routes import router as camera_router
 from .oauth import router as oauth_router
@@ -42,7 +44,7 @@ def seed_users(db: Session):
         return
 
     db.add(User(
-        username="manager",
+        username="manager", is_owner=True,
         password_hash=hash_password(config.MANAGER_PASSWORD),
         role="manager"
     ))
@@ -56,7 +58,7 @@ def seed_users(db: Session):
 
 def get_open_visit(db: Session, table_id: str):
     return db.scalars(
-        select(Visit)
+        select(Visit).where(Visit.restaurant_id == scope(db))
         .where(
             Visit.table_id == table_id,
             Visit.end.is_(None)
@@ -68,39 +70,40 @@ def get_open_visit(db: Session, table_id: str):
 
 async def alert_loop():
     while True:
+        await asyncio.sleep(config.ALERT_CHECK_SECONDS)
         try:
-            await asyncio.sleep(config.ALERT_CHECK_SECONDS)
-
             with SessionLocal() as db:
-                new, changed = alert_engine.evaluate(db)
-                state_changed = alert_engine.states_changed(db)
-
-                if state_changed:
-                    await hub.broadcast(snapshot_message(db))
-
-                if changed:
-                    await hub.broadcast({
-                        "type": "alerts",
-                        "data": alert_engine.active()
-                    })
-
-                for a in new:
-                    await push_all(db, a)
-
-        except asyncio.CancelledError:
-            raise
+                ids = db.scalars(select(Restaurant.id)).all() if config.AUTH_ENABLED else [LEGACY]
         except Exception as ex:
-            print("alert loop error:", ex)
+            print("restaurant lookup error", type(ex).__name__)
+            continue
+        for rid in ids:
+            try:
+                with SessionLocal() as db:
+                    bind(db, rid)
+                    engine = alerts_for(db)
+                    new, changed = engine.evaluate(db)
+                    if engine.states_changed(db):
+                        await hub.broadcast(db, snapshot_message(db))
+                    if changed:
+                        await hub.broadcast(db, {"type": "alerts", "data": engine.active()})
+                    for alert in new:
+                        await push_all(db, alert)
+            except Exception as ex:
+                print("alert loop error", rid, type(ex).__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     os.makedirs(config.BASE_DIR.parent / "data", exist_ok=True)
-    Base.metadata.create_all(engine)
+    initialize_schema(engine)
+    reset_stores()
+    reset_engines()
 
     with SessionLocal() as db:
+        bootstrap_restaurant(db)
         seed_users(db)
-        store.load_from_db(db)
+        store_for(db).load_from_db(db)
 
     task = asyncio.create_task(alert_loop())
 
@@ -116,6 +119,7 @@ app = FastAPI(
 
 app.include_router(camera_router)
 app.include_router(accounts_router)
+app.include_router(workspace_router)
 app.include_router(recovery_router)
 app.include_router(oauth_router)
 app.add_middleware(
@@ -133,6 +137,7 @@ def health():
     return {
         "ok": True,
         "auth_enabled": config.AUTH_ENABLED,
+        "restaurant_signup": signup_allowed(),
         "time": utcnow().isoformat() + "Z"
     }
 
@@ -144,12 +149,12 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     if not u and "@" in username:
         u = db.scalar(select(User).where(User.username == username.lower()))
     device = request.headers.get("user-agent", "")[:300]
-    if not u or not verify_password(body.password, u.password_hash):
+    if not u or u.disabled or not verify_password(body.password, u.password_hash):
         if u:
             record_activity(db, u.id, "LOGIN_FAILED", device)
             db.commit()
         raise HTTPException(401, "Wrong username or password")
-    return {"token": issue_session(db, u, device), "username": u.username, "role": u.role}
+    return {"token": issue_session(db, u, device), **identity(db, u)}
 
 
 @app.get("/api/me")
@@ -157,12 +162,18 @@ def me(user: dict = Depends(current_user)):
     return user
 
 
+def validate_table(db, table_id):
+    if table_id not in store_for(db).tables:
+        raise HTTPException(422, "Unknown table for this restaurant")
+
+
 # ---------- ingest (from vision) ----------
 
 @app.post("/api/events", dependencies=[Depends(check_ingest_key)])
 async def post_event(e: EventIn, db: Session = Depends(get_db)):
+    validate_table(db, e.table_id)
     apply_event(db, e, live=True)
-    await hub.broadcast(snapshot_message(db))
+    await hub.broadcast(db, snapshot_message(db))
     return {"ok": True}
 
 
@@ -173,6 +184,7 @@ def post_bulk(events: list[EventIn], db: Session = Depends(get_db)):
         raise HTTPException(413, "Max 5000 events per call")
 
     for e in sorted(events, key=lambda x: x.ts or utcnow()):
+        validate_table(db, e.table_id)
         apply_event(db, e, live=False, commit=False)
 
     db.commit()
@@ -181,40 +193,41 @@ def post_bulk(events: list[EventIn], db: Session = Depends(get_db)):
 
 @app.post("/api/heartbeat", dependencies=[Depends(check_ingest_key)])
 async def heartbeat(h: HeartbeatIn, db: Session = Depends(get_db)):
+    store = store_for(db)
     store.queue_count = h.queue_count
     store.queue_updated = utcnow()
 
-    await hub.broadcast(snapshot_message(db))
+    await hub.broadcast(db, snapshot_message(db))
     return {"ok": True}
 
 
 # ---------- live data ----------
 
 @app.get("/api/layout")
-def get_layout(_: dict = Depends(current_user)):
-    return layout()
+def get_layout(user: dict = Depends(current_user), db: Session = Depends(get_db)):
+    floor = layout(db)
+    if user["role"] == "waiter":
+        ids = {t["table_id"] for t in get_tables(db, user)["tables"]}
+        return {**floor, "tables": [t for t in floor["tables"] if t["id"] in ids]}
+    return floor
 
 
 @app.get("/api/tables")
-def get_tables(
-    db: Session = Depends(get_db),
-    _: dict = Depends(current_user)
-):
-    return {
-        "tables": store.snapshot(db),
-        "queue_count": store.queue()
-    }
+def get_tables(db: Session = Depends(get_db), user: dict = Depends(current_user)):
+    msg = visible(snapshot_message(db), user, store_for(db))
+    return {"tables": msg["data"], "queue_count": msg["queue_count"]}
 
 
 @app.get("/api/alerts")
-def get_alerts(_: dict = Depends(current_user)):
-    return alert_engine.active()
+def get_alerts(user: dict = Depends(current_user), db: Session = Depends(get_db)):
+    msg = {"type": "alerts", "data": alerts_for(db).active()}
+    return visible(msg, user, store_for(db))["data"]
 
 
 @app.get("/api/queue")
 def get_queue(
     db: Session = Depends(get_db),
-    _: dict = Depends(current_user)
+    _: dict = Depends(MANAGER)
 ):
     return analytics.queue_info(db)
 
@@ -228,7 +241,7 @@ def get_waiters(
 ):
     waiters = db.scalars(
         select(User)
-        .where(User.role == "waiter")
+        .where(User.restaurant_id == scope(db), User.role == "waiter", User.disabled.is_(False))
         .order_by(User.username)
     ).all()
 
@@ -245,7 +258,7 @@ async def assign_waiter(
     db: Session = Depends(get_db),
     user: dict = Depends(MANAGER)
 ):
-    table = store.tables.get(table_id)
+    table = store_for(db).tables.get(table_id)
 
     if table is None:
         raise HTTPException(404, "Unknown table")
@@ -255,6 +268,7 @@ async def assign_waiter(
 
     waiter = db.scalars(
         select(User).where(
+            User.restaurant_id == scope(db), User.disabled.is_(False),
             User.username == body.waiter_username,
             User.role == "waiter"
         )
@@ -264,9 +278,10 @@ async def assign_waiter(
         raise HTTPException(404, "Waiter not found")
 
     if table["state"] == "NEEDS_CLEARING":
-        assignment = db.get(CleaningAssignment, table_id)
+        assignment = db.get(CleaningAssignment, (scope(db), table_id))
         if assignment is None:
             assignment = CleaningAssignment(
+                restaurant_id=scope(db),
                 table_id=table_id,
                 waiter_username=waiter.username,
             )
@@ -281,6 +296,7 @@ async def assign_waiter(
         if visit is None:
             visit_start = table.get("visit_start") or table.get("since") or utcnow()
             visit = Visit(
+                restaurant_id=scope(db),
                 table_id=table_id,
                 start=visit_start,
                 people=max(1, table.get("people_count", 0)),
@@ -292,7 +308,7 @@ async def assign_waiter(
         db.commit()
         table["assigned_waiter"] = waiter.username
 
-    await hub.broadcast(snapshot_message(db))
+    await hub.broadcast(db, snapshot_message(db))
 
     return {
         "ok": True,
@@ -308,7 +324,7 @@ async def waiter_arrived(
     db: Session = Depends(get_db),
     user: dict = Depends(STAFF)
 ):
-    table = store.tables.get(table_id)
+    table = store_for(db).tables.get(table_id)
 
     if table is None:
         raise HTTPException(404, "Unknown table")
@@ -331,7 +347,7 @@ async def waiter_arrived(
 
     table["waiter_arrived_at"] = arrived_at
 
-    await hub.broadcast(snapshot_message(db))
+    await hub.broadcast(db, snapshot_message(db))
 
     return {
         "ok": True,
@@ -347,7 +363,7 @@ async def served(
     db: Session = Depends(get_db),
     user: dict = Depends(STAFF)
 ):
-    table = store.tables.get(table_id)
+    table = store_for(db).tables.get(table_id)
 
     if table is None:
         raise HTTPException(404, "Unknown table")
@@ -374,7 +390,7 @@ async def served(
     if visit is not None:
         table["waiter_arrived_at"] = visit.waiter_arrived_at
 
-    await hub.broadcast(snapshot_message(db))
+    await hub.broadcast(db, snapshot_message(db))
 
     return {"ok": True, "by": user["username"]}
 
@@ -385,7 +401,7 @@ async def cleaned(
     db: Session = Depends(get_db),
     user: dict = Depends(STAFF)
 ):
-    table = store.tables.get(table_id)
+    table = store_for(db).tables.get(table_id)
 
     if table is None:
         raise HTTPException(404, "Unknown table")
@@ -393,7 +409,7 @@ async def cleaned(
     if table["state"] != "NEEDS_CLEARING":
         raise HTTPException(400, "Only tables needing clearing can be marked clean")
 
-    assignment = db.get(CleaningAssignment, table_id)
+    assignment = db.get(CleaningAssignment, (scope(db), table_id))
     if user["role"] == "waiter":
         if assignment is None or assignment.waiter_username != user["username"]:
             raise HTTPException(403, "This cleaning task is not assigned to you")
@@ -412,7 +428,7 @@ async def cleaned(
         live=True
     )
 
-    await hub.broadcast(snapshot_message(db))
+    await hub.broadcast(db, snapshot_message(db))
 
     return {"ok": True, "by": user["username"]}
 
@@ -422,7 +438,7 @@ async def cleaned(
 @app.get("/api/settings")
 def read_settings(
     db: Session = Depends(get_db),
-    _: dict = Depends(current_user)
+    _: dict = Depends(MANAGER)
 ):
     return get_settings(db)
 
@@ -434,12 +450,12 @@ def write_settings(
     _: dict = Depends(MANAGER)
 ):
     for k, v in body.model_dump(exclude_none=True).items():
-        row = db.get(Setting, k)
+        row = db.get(Setting, (scope(db), k))
 
         if row:
             row.value = v
         else:
-            db.add(Setting(key=k, value=v))
+            db.add(Setting(restaurant_id=scope(db), key=k, value=v))
 
     db.commit()
     return get_settings(db)
@@ -507,7 +523,7 @@ def push_subscribe(
 ):
     ep = body.subscription.get("endpoint")
 
-    if not ep:
+    if not ep or not user.get("user_id"):
         raise HTTPException(422, "Bad subscription")
 
     row = db.scalars(
@@ -515,11 +531,16 @@ def push_subscribe(
     ).first()
 
     if row:
+        if row.user_id is not None and row.user_id != user["user_id"]:
+            raise HTTPException(409, "Device registered to a different account")
+        row.user_id = user["user_id"]
+        row.session_id = user["session_id"]
+        row.restaurant_id = scope(db)
         row.subscription = body.subscription
         row.role = user["role"]
     else:
         db.add(PushSub(
-            endpoint=ep,
+            endpoint=ep, user_id=user["user_id"], session_id=user["session_id"], restaurant_id=scope(db),
             subscription=body.subscription,
             role=user["role"]
         ))
@@ -532,19 +553,19 @@ def push_subscribe(
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket, token: str | None = None):
-    if config.AUTH_ENABLED and not (token and decode_token(token)):
+    user = (decode_token(token) if token else None) if config.AUTH_ENABLED else {
+        "username": "dev", "role": "manager", "restaurant_id": LEGACY}
+    if not user:
         await ws.close(code=4401)
         return
 
-    await hub.connect(ws)
+    await hub.connect(ws, user, token)
 
     try:
         with SessionLocal() as db:
-            await ws.send_json(snapshot_message(db))
-            await ws.send_json({
-                "type": "alerts",
-                "data": alert_engine.active()
-            })
+            bind(db, user["restaurant_id"])
+            await ws.send_json(visible(snapshot_message(db), user, store_for(db)))
+            await ws.send_json({"type": "alerts", "data": get_alerts(user, db)})
 
         while True:
             try:

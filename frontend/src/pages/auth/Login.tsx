@@ -22,7 +22,7 @@ const notices = {
 type Field = "username" | "password";
 
 export function Login() {
-  const { login, notice } = useAuth();
+  const { login, notice, restaurantSignup } = useAuth();
   const { state } = useLocation();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -92,8 +92,8 @@ export function Login() {
 
   const feedback = state?.passwordReset
     ? "Password updated. Sign in with your new password."
-    : notice ? notices[notice] : state?.registered ? "Account created. Sign in to continue." : "";
-  const warning = !state?.passwordReset && (notice === "expired" || notice === "local-only");
+    : state?.registered ? "Account created. Sign in to continue." : notice ? notices[notice] : "";
+  const warning = !state?.passwordReset && !state?.registered && (notice === "expired" || notice === "local-only");
   const showNotice = feedback && !username && !loading;
   const border = (field: Field) => invalid === field
     ? "border-red-500 focus:ring-red-100"
@@ -196,10 +196,18 @@ export function Login() {
         </form>
 
         <ProviderLogin mode="login" disabled={loading} />
-        <p className="mb-0 mt-7 text-center text-sm text-neutral-600">
+        {restaurantSignup && (
+          <p className="mb-0 mt-6 text-center text-sm text-neutral-600">
+            New restaurant?{" "}
+            <Link to="/create-restaurant" className="font-semibold text-brand-700 no-underline hover:underline">
+              Create workspace
+            </Link>
+          </p>
+        )}
+        <p className="mb-0 mt-3 text-center text-sm text-neutral-600">
           Have an invitation?{" "}
           <Link to="/register" className="font-semibold text-brand-700 no-underline hover:underline">
-            Create account
+            Join your team
           </Link>
         </p>
       </div>

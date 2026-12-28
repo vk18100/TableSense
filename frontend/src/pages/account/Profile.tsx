@@ -32,11 +32,6 @@ interface Session {
   current: boolean;
 }
 
-interface Invitation {
-  invite_code: string;
-  expires_at: string;
-}
-
 type ProfileField = "full_name" | "email" | "phone";
 
 type ConfirmationAction =
@@ -194,25 +189,6 @@ function isValidSession(value: unknown): value is Session {
     typeof session.created_at === "string" &&
     typeof session.expires_at === "string" &&
     typeof session.current === "boolean"
-  );
-}
-
-function isValidInvitation(
-  value: unknown
-): value is Invitation {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const invitation = value as Partial<Invitation>;
-
-  return (
-    typeof invitation.invite_code === "string" &&
-    invitation.invite_code.trim().length > 0 &&
-    typeof invitation.expires_at === "string" &&
-    Number.isFinite(
-      Date.parse(invitation.expires_at)
-    )
   );
 }
 
@@ -1299,9 +1275,9 @@ function SecurityPage({
       </section>
 
       {isManager && (
-        <StaffInvitation
-          disabled={saving}
-        />
+        <Link to="/team" className="inline-flex text-sm font-semibold text-brand-700">
+          Manage team access and invitations →
+        </Link>
       )}
 
       {confirmAction && (
@@ -1314,218 +1290,6 @@ function SecurityPage({
         />
       )}
     </main>
-  );
-}
-
-// Retained until Team Management owns the invitation workflow.
-function StaffInvitation({
-  disabled = false,
-}: {
-  disabled?: boolean;
-}) {
-  const [invitation, setInvitation] =
-    useState<Invitation | null>(null);
-
-  const [creating, setCreating] = useState(false);
-
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-
-  const mountedRef = useRef(false);
-  const requestLock = useRef(false);
-
-  const controllerRef =
-    useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    mountedRef.current = true;
-
-    return () => {
-      mountedRef.current = false;
-
-      controllerRef.current?.abort();
-      controllerRef.current = null;
-    };
-  }, []);
-
-  const expired =
-    invitation !== null &&
-    Date.parse(invitation.expires_at) <= Date.now();
-
-  async function generateInvitation() {
-    if (
-      disabled ||
-      creating ||
-      requestLock.current
-    ) {
-      return;
-    }
-
-    requestLock.current = true;
-
-    const controller = new AbortController();
-
-    controllerRef.current = controller;
-
-    const timeout = window.setTimeout(
-      () => controller.abort(),
-      REQUEST_TIMEOUT
-    );
-
-    setCreating(true);
-    setError("");
-    setNotice("");
-
-    try {
-      const response = await api<Invitation>(
-        "/api/invitations",
-        {
-          method: "POST",
-          signal: controller.signal,
-        }
-      );
-
-      if (
-        !mountedRef.current ||
-        controller.signal.aborted
-      ) {
-        return;
-      }
-
-      if (!isValidInvitation(response)) {
-        throw new Error("Invalid invitation");
-      }
-
-      setInvitation(response);
-      setNotice("Invitation created.");
-    } catch {
-      if (mountedRef.current) {
-        setError(
-          controller.signal.aborted
-            ? "The invitation request timed out."
-            : "Unable to create an invitation."
-        );
-      }
-    } finally {
-      window.clearTimeout(timeout);
-
-      if (controllerRef.current === controller) {
-        controllerRef.current = null;
-      }
-
-      requestLock.current = false;
-
-      if (mountedRef.current) {
-        setCreating(false);
-      }
-    }
-  }
-
-  async function copyInvitation() {
-    if (!invitation || disabled || creating) {
-      return;
-    }
-
-    if (
-      Date.parse(invitation.expires_at) <= Date.now()
-    ) {
-      setNotice("");
-      setError("This invitation has expired.");
-      return;
-    }
-
-    try {
-      await navigator.clipboard.writeText(
-        invitation.invite_code
-      );
-
-      if (mountedRef.current) {
-        setError("");
-        setNotice("Invitation code copied.");
-      }
-    } catch {
-      if (mountedRef.current) {
-        setNotice("");
-        setError(
-          "Unable to copy automatically. Select and copy the code manually."
-        );
-      }
-    }
-  }
-
-  return (
-    <section className={panelClass}>
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="!m-0 text-base font-semibold text-heading sm:text-lg">
-            Staff invitations
-          </h2>
-
-          <p className="!mb-0 !mt-1.5 text-sm leading-relaxed text-muted">
-            Create a single-use waiter registration code.
-          </p>
-        </div>
-
-        <Link
-          to="/team"
-          className="text-sm font-medium !text-brand-600 !no-underline hover:underline"
-        >
-          Team Management
-        </Link>
-      </div>
-
-      <div className="mt-4 space-y-3">
-        <Notice message={error} error />
-        <Notice message={notice} />
-
-        <button
-          type="button"
-          disabled={disabled || creating}
-          onClick={() => void generateInvitation()}
-          className={`${primaryButtonClass} w-full sm:w-auto`}
-        >
-          {creating
-            ? "Creating invitation..."
-            : "Generate invitation"}
-        </button>
-
-        {invitation && (
-          <div className="min-w-0 space-y-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4">
-            <p className="!m-0 text-xs font-medium text-muted">
-              Invitation code
-            </p>
-
-            <code className="block select-all break-all text-base font-semibold text-heading">
-              {invitation.invite_code}
-            </code>
-
-            <p className="!m-0 break-words text-xs leading-relaxed text-muted">
-              Expires:{" "}
-              {formatDate(invitation.expires_at)}
-            </p>
-
-            <p className="!m-0 text-xs leading-relaxed text-muted">
-              Share this code privately with the intended waiter.
-            </p>
-
-            {expired ? (
-              <p className="!m-0 text-xs font-medium text-red-700">
-                This invitation has expired.
-              </p>
-            ) : (
-              <button
-                type="button"
-                disabled={disabled || creating}
-                onClick={() => void copyInvitation()}
-                className={secondaryButtonClass}
-              >
-                Copy code
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </section>
   );
 }
 

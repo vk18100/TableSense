@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useTables } from "../../hooks/useTables";
 import { useLive } from "../../live";
 
+import TeamAccess from "../../components/management/TeamAccess";
 import Button from "../../components/ui/Button";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
 
@@ -535,8 +536,8 @@ export function TeamManagement() {
             Refresh
           </Button>
 
-          <Link
-            to="/account/security"
+          <a
+            href="#access"
             className="
               inline-flex min-h-[44px]
               items-center justify-center
@@ -550,9 +551,11 @@ export function TeamManagement() {
             "
           >
             Invite staff
-          </Link>
+          </a>
         </div>
       </header>
+
+      <TeamAccess onChange={refreshTeam} refreshing={refreshing} />
 
       {!connected && (
         <div

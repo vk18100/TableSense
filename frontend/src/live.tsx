@@ -434,6 +434,17 @@ export function LiveProvider({
     }
 
 
+    let visibleTableIds: string | undefined;
+
+    function syncVisibleTables(tables: { table_id: string }[]) {
+      const ids = tables.map(table => table.table_id).join(",");
+      if (visibleTableIds !== undefined && ids !== visibleTableIds) {
+        void refreshLayout();
+        if (role === "waiter") void refreshAlerts();
+      }
+      visibleTableIds = ids;
+    }
+
     // REST fallback for table and queue snapshots.
 
     async function refreshTables() {
@@ -458,6 +469,7 @@ export function LiveProvider({
         tableVersion++;
 
         tablesReceived = true;
+        syncVisibleTables(response.tables);
 
         updateState((previous) => ({
           ...previous,
@@ -795,6 +807,7 @@ export function LiveProvider({
           tablesReceived = true;
 
           socketTablesReceived = true;
+          syncVisibleTables(message.data);
 
           updateState((previous) => ({
             ...previous,

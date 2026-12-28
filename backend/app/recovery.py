@@ -106,7 +106,7 @@ router = APIRouter(prefix="/api/auth", dependencies=[Depends(guard)], route_clas
 
 
 def lookup(db: Session, username: str) -> User | None:
-    return db.scalar(select(User).where(User.username == username.strip().lower()))
+    return db.scalar(select(User).where(User.username == username.strip().lower(), User.disabled.is_(False)))
 
 
 def issue_code(username: str):

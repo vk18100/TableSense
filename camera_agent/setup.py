@@ -24,7 +24,8 @@ def main():
             endpoint(server)
         except ValueError:
             raise SystemExit("Enter your HTTPS site origin or local API, without a path.")
-        key = getpass.getpass("Camera agent key from your own server (blank to generate a new key): ").strip()
+        key = getpass.getpass("Camera key from Settings (blank only for legacy server setup): ").strip()
+        generated = not key
         key = key or secrets.token_hex(32)
         if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", key):
             raise SystemExit("Use 32 to 128 letters, digits, underscores or hyphens.")
@@ -66,7 +67,7 @@ def main():
     flags = os.O_WRONLY | (os.O_CREAT | os.O_EXCL if new else os.O_APPEND)
     with os.fdopen(os.open(path, flags, 0o600), "a", encoding="utf-8") as out:
         out.write(header + "\n" + option + "=" + value + "\n")
-    if new:
+    if new and generated:
         print("Copy CAMERA_AGENT_KEY from .env.cameras into your API environment. Keep this file private.")
     print("Source registered locally. Start or restart python -m camera_agent on this PC.")
 

@@ -23,10 +23,15 @@ function isValidUser(value: unknown): value is User {
   );
 }
 
+function sessionUser({ username, role, restaurant_name, restaurant_id, is_owner }: User): User {
+  return { username, role, restaurant_name, restaurant_id, is_owner };
+}
+
 function AuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
   const [authEnabled, setAuthEnabled] = useState(true);
+  const [restaurantSignup, setRestaurantSignup] = useState(false);
   const [notice, setNotice] = useState<SessionNotice>(null);
   const [restoreFailed, setRestoreFailed] = useState(false);
   const version = useRef(0);
@@ -66,12 +71,13 @@ function AuthProvider({ children }: AuthProviderProps) {
         throw new Error("Invalid sign-in configuration.");
       }
       setAuthEnabled(health.auth_enabled);
+      setRestaurantSignup(health.restaurant_signup === true);
       if (health.auth_enabled && !token) return;
 
       const current = await authService.getCurrentUser(signal);
       if (!isCurrent()) return;
       if (!isValidUser(current)) throw new Error("Invalid account response.");
-      setUser({ username: current.username, role: current.role });
+      setUser(sessionUser(current));
     } catch (error) {
       if (!isCurrent()) return;
       if (error instanceof ApiError && error.status === 401) {
@@ -140,7 +146,7 @@ function AuthProvider({ children }: AuthProviderProps) {
       activeToken.current = response.token;
       setNotice(null);
       setAuthEnabled(true);
-      setUser({ username: response.username, role: response.role });
+      setUser(sessionUser(response));
     } finally {
       signingIn.current = false;
     }
@@ -171,7 +177,7 @@ function AuthProvider({ children }: AuthProviderProps) {
 
   return (
     <AuthContext.Provider value={{
-      user, ready, authEnabled, login, logout, notice, restoreFailed, retrySession: restoreSession,
+      user, ready, authEnabled, restaurantSignup, login, logout, notice, restoreFailed, retrySession: restoreSession,
     }}>
       {children}
     </AuthContext.Provider>
