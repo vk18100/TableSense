@@ -90,7 +90,10 @@ export function Login() {
     }
   }
 
-  const feedback = notice ? notices[notice] : state?.registered ? "Account created. Sign in to continue." : "";
+  const feedback = state?.passwordReset
+    ? "Password updated. Sign in with your new password."
+    : notice ? notices[notice] : state?.registered ? "Account created. Sign in to continue." : "";
+  const warning = !state?.passwordReset && (notice === "expired" || notice === "local-only");
   const showNotice = feedback && !username && !loading;
   const border = (field: Field) => invalid === field
     ? "border-red-500 focus:ring-red-100"
@@ -107,7 +110,7 @@ export function Login() {
             <span role="alert" className="font-medium text-red-700">{error}</span>
           ) : (
             <span role="status" className={slow || !showNotice ? "text-neutral-600" :
-              notice === "expired" || notice === "local-only" ? "text-amber-800" : "text-green-700"}>
+              warning ? "text-amber-800" : "text-green-700"}>
               {slow ? "Still connecting. This may take a moment." :
                 showNotice ? feedback : "Sign in to your restaurant workspace."}
             </span>
@@ -139,7 +142,10 @@ export function Login() {
           <div>
             <div className="flex items-center justify-between">
               <label htmlFor="password" className="text-sm font-semibold text-heading">Password</label>
-              {capsLock && <span role="status" className="text-xs text-amber-800">Caps Lock is on</span>}
+              <Link to="/forgot-password" state={{ username: username.trim(), from: state?.from }}
+                className="text-sm font-semibold text-brand-700 no-underline hover:underline">
+                Forgot password?
+              </Link>
             </div>
             <div className="relative mt-2">
               <LockIcon />
@@ -165,6 +171,7 @@ export function Login() {
                 <EyeIcon visible={showPassword} />
               </button>
             </div>
+            {capsLock && <span role="status" className="block pt-1 text-xs text-amber-800">Caps Lock is on</span>}
           </div>
 
           <button

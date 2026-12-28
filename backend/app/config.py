@@ -35,6 +35,12 @@ SEED_USERS = os.getenv("SEED_USERS", "true").lower() == "true"
 MANAGER_PASSWORD = os.getenv("MANAGER_PASSWORD", "manager123")
 WAITER_PASSWORD = os.getenv("WAITER_PASSWORD", "waiter123")
 
+PASSWORD_RESET_SECRET = os.getenv("PASSWORD_RESET_SECRET", "")
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+RESET_EMAIL_FROM = os.getenv("RESET_EMAIL_FROM", "")
+MANAGER_RECOVERY_EMAIL = os.getenv("MANAGER_RECOVERY_EMAIL", "")
+WAITER_RECOVERY_EMAIL = os.getenv("WAITER_RECOVERY_EMAIL", "")
+
 DEFAULT_SETTINGS = {
     "service_due_minutes": 5,     # seated this long with no 'served' tap -> red alert
     "clearing_alert_minutes": 2,   # guests left, table still dirty this long -> alert
