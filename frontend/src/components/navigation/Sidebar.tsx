@@ -1,5 +1,5 @@
 ﻿import { useState, type ReactNode } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 
 import { useAuth } from "../../hooks/useAuth";
 import {
@@ -9,13 +9,12 @@ import {
 
 import type { NavigationIcon } from "../../config/navigation";
 
-import ConfirmDialog from "../common/ConfirmDialog";
-
 interface SidebarProps {
   collapsed?: boolean;
   onToggle?: () => void;
   onNavigate?: () => void;
   mobile?: boolean;
+  onSignOut?: () => void;
   className?: string;
 }
 
@@ -222,13 +221,12 @@ export function Sidebar({
   onToggle,
   onNavigate,
   mobile = false,
+  onSignOut,
   className = "",
 }: SidebarProps) {
-  const { user, logout, authEnabled } = useAuth();
-  const navigate = useNavigate();
+  const { user, authEnabled } = useAuth();
 
   const [localCollapsed, setLocalCollapsed] = useState(false);
-  const [confirmLogout, setConfirmLogout] = useState(false);
 
   const isCollapsed = !mobile && (collapsed ?? localCollapsed);
 
@@ -264,15 +262,6 @@ export function Sidebar({
     }
 
     setLocalCollapsed((previous) => !previous);
-  }
-
-  async function handleLogout() {
-    await logout();
-
-    setConfirmLogout(false);
-    onNavigate?.();
-
-    navigate("/login", { replace: true });
   }
 
   return (
@@ -424,10 +413,10 @@ export function Sidebar({
               </div>
             </NavLink>
 
-            {authEnabled && (
+            {authEnabled && onSignOut && (
               <button
                 type="button"
-                onClick={() => setConfirmLogout(true)}
+                onClick={onSignOut}
                 className="!m-0 !mt-2 !flex min-h-[44px] !w-full items-center gap-3 !rounded-lg !border-0 !bg-transparent !px-3 !py-2 text-left text-sm font-medium !text-red-600 !shadow-none transition-colors hover:!bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-500 motion-reduce:transition-none"
               >
                 <SidebarIcon name="logout" />
@@ -437,19 +426,6 @@ export function Sidebar({
           </div>
         )}
       </aside>
-
-      {mobile && user && authEnabled && (
-        <ConfirmDialog
-          open={confirmLogout}
-          title="Sign out?"
-          message="Are you sure you want to sign out of your account?"
-          confirmText="Sign out"
-          cancelText="Cancel"
-          variant="danger"
-          onConfirm={handleLogout}
-          onCancel={() => setConfirmLogout(false)}
-        />
-      )}
     </>
   );
 }

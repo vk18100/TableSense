@@ -33,3 +33,19 @@ class StaffInvitation(Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+class PasswordReset(Base):
+    __tablename__ = "password_resets"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    nonce: Mapped[str] = mapped_column(String(32))
+    code_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ticket_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    attempts_left: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class RecoveryQuota(Base):
+    __tablename__ = "recovery_quotas"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)

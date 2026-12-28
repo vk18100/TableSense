@@ -5,12 +5,13 @@ import Sidebar from "./Sidebar";
 
 interface MobileNavProps {
   open: boolean;
+  onSignOut: () => void;
   onClose: () => void;
 }
 
 const desktopBreakpoint = "(min-width: 1024px)";
 
-export function MobileNav({ open, onClose }: MobileNavProps) {
+export function MobileNav({ open, onClose, onSignOut }: MobileNavProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { key: locationKey } = useLocation();
 
@@ -120,6 +121,7 @@ export function MobileNav({ open, onClose }: MobileNavProps) {
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
           <Sidebar
             mobile
+            onSignOut={onSignOut}
             collapsed={false}
             onNavigate={onClose}
             className="h-full !w-full !border-r-0"

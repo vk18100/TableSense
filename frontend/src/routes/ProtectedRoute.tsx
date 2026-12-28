@@ -6,6 +6,7 @@ import {
 } from "react-router-dom";
 
 import { useAuth } from "../hooks/useAuth";
+import SessionRedirect from "./SessionRedirect";
 import PageLoader from "../components/common/PageLoader";
 
 interface ProtectedRouteProps {
@@ -15,7 +16,7 @@ interface ProtectedRouteProps {
 function ProtectedRoute({
   children,
 }: ProtectedRouteProps) {
-  const { user, ready } = useAuth();
+  const { user, ready, notice } = useAuth();
   const location = useLocation();
 
   if (!ready) {
@@ -24,10 +25,11 @@ function ProtectedRoute({
 
   if (!user) {
     return (
-      <Navigate
+      <SessionRedirect
         to="/login"
-        replace
-        state={{ from: location }}
+        state={notice === "signed-out" || notice === "local-only" ? null : {
+          from: { pathname: location.pathname, search: location.search, hash: location.hash },
+        }}
       />
     );
   }

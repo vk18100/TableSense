@@ -9,14 +9,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import config
-from .live import get_settings, layout, store, utcnow
+from .live import get_settings, layout, store_for, utcnow
+from .tenancy import LEGACY, scope
 from .models import Visit
 
 OFFSET = timedelta(minutes=config.LOCAL_UTC_OFFSET_MIN)
 
 
 def _closed_visits(db: Session, start: datetime, end: datetime):
-    return list(db.scalars(select(Visit).where(Visit.start >= start, Visit.start <= end, Visit.end.is_not(None))))
+    return list(db.scalars(select(Visit).where(Visit.restaurant_id == scope(db)).where(Visit.start >= start, Visit.start <= end, Visit.end.is_not(None))))
 
 
 def dining_time(db: Session, days: int = 28) -> dict:
@@ -49,7 +50,7 @@ def median_dining_minutes(db: Session, default: float = 45.0) -> float:
 def occupancy_by_hour(db: Session, start: datetime, end: datetime) -> dict:
     """{(local_date, hour): occupied table-hours} from visits overlapping [start, end]."""
     now = utcnow()
-    visits = db.scalars(select(Visit).where(Visit.start <= end, (Visit.end.is_(None)) | (Visit.end >= start)))
+    visits = db.scalars(select(Visit).where(Visit.restaurant_id == scope(db)).where(Visit.start <= end, (Visit.end.is_(None)) | (Visit.end >= start)))
     occ: dict = defaultdict(float)
     for v in visits:
         a = max(v.start, start); b = min(v.end or now, end)
@@ -109,7 +110,7 @@ def staffing(db: Session) -> dict:
     per = st["tables_per_waiter"]
     hours = list(range(int(st["open_hour"]), int(st["close_hour"])))
     h = hourly(db)
-    ext = _load_forecast()
+    ext = _load_forecast() if scope(db) == LEGACY else None
     source = ext[1] if ext else "seasonal-average"
     today = (utcnow() + OFFSET).date()
     days = []
@@ -129,6 +130,7 @@ def staffing(db: Session) -> dict:
 
 def queue_info(db: Session, now: datetime | None = None) -> dict:
     now = now or utcnow()
+    store = store_for(db)
     q = store.queue(now)
     med = median_dining_minutes(db)
     best = None
@@ -154,7 +156,7 @@ def table_performance(db: Session, days: int = 28) -> dict:
 
     table_ids = [
         table["id"]
-        for table in layout().get("tables", [])
+        for table in layout(db).get("tables", [])
         if "id" in table
     ]
     total_tables = len(table_ids)
@@ -176,7 +178,7 @@ def table_performance(db: Session, days: int = 28) -> dict:
         }
 
     visits = list(db.scalars(
-        select(Visit).where(
+        select(Visit).where(Visit.restaurant_id == scope(db)).where(
             Visit.table_id.in_(table_ids),
             Visit.start <= end,
             (Visit.end.is_(None)) | (Visit.end >= start)

@@ -1,10 +1,12 @@
-﻿import { useEffect, useState } from "react";
+﻿import { Suspense, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 
+import ConfirmDialog from "../components/common/ConfirmDialog";
+import PageLoader from "../components/common/PageLoader";
 import Sidebar from "../components/navigation/Sidebar";
 import MobileNav from "../components/navigation/MobileNav";
-import Navbar from "../components/navigation/Navbar";
+import Navbar, { LogoutIcon } from "../components/navigation/Navbar";
 import Breadcrumb from "../components/navigation/Breadcrumb";
 import ProfileMenu from "../components/navigation/ProfileMenu";
 
@@ -307,7 +309,8 @@ export function DashboardLayout({
 }: DashboardLayoutProps) {
   const location = useLocation();
 
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const { alerts, tables, connected } = useLive();
 
   const [sidebarCollapsed, setSidebarCollapsed] =
@@ -354,6 +357,7 @@ export function DashboardLayout({
     setMobileNavOpen(false);
     setProfileMenuOpen(false);
     setNotificationsOpen(false);
+    setConfirmSignOut(false);
   }, [location.key]);
 
 
@@ -383,6 +387,13 @@ export function DashboardLayout({
 
 
   // Navigation controls
+
+  function requestSignOut() {
+    setProfileMenuOpen(false);
+    setNotificationsOpen(false);
+    setMobileNavOpen(false);
+    setConfirmSignOut(true);
+  }
 
   function toggleSidebar() {
     setSidebarCollapsed((previous) => !previous);
@@ -446,6 +457,7 @@ export function DashboardLayout({
 
         <header className="relative z-30 shrink-0 border-b border-neutral-200 bg-white">
           <Navbar
+            onSignOut={requestSignOut}
             notificationCount={
               displayedNotificationCount
             }
@@ -458,6 +470,7 @@ export function DashboardLayout({
           />
 
           <ProfileMenu
+            onSignOut={requestSignOut}
             open={profileMenuOpen}
             onClose={closeProfileMenu}
           />
@@ -488,7 +501,9 @@ export function DashboardLayout({
             {/* Active route */}
 
             <div className="min-w-0 flex-1 px-4 pb-6 sm:px-6 xl:px-8 xl:pb-8">
-              {children ?? <Outlet />}
+              <Suspense fallback={<PageLoader fullScreen={false} message="Opening workspace…" />}>
+                {children ?? <Outlet />}
+              </Suspense>
             </div>
 
 
@@ -521,10 +536,21 @@ export function DashboardLayout({
       </div>
 
 
+      <ConfirmDialog
+        open={confirmSignOut}
+        icon={<LogoutIcon />}
+        title="Sign out of TableSense?"
+        message="You’ll be signed out in every tab of this browser. Your other devices will stay signed in."
+        confirmText="Sign out"
+        onConfirm={logout}
+        onCancel={() => setConfirmSignOut(false)}
+      />
+
       {/* Mobile navigation drawer */}
 
       {mobileNavOpen && (
         <MobileNav
+          onSignOut={requestSignOut}
           open={mobileNavOpen}
           onClose={closeMobileNavigation}
         />

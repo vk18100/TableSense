@@ -26,6 +26,9 @@ export type TableServiceAction =
 export interface User {
   username: string;
   role: UserRole;
+  restaurant_id?: number;
+  restaurant_name?: string;
+  is_owner?: boolean;
 }
 
 

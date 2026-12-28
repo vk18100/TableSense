@@ -4,11 +4,12 @@ import secrets
 from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
-from . import config
+from . import config, recovery_mail
 from .db import get_db
-from .models import User
+from .tenancy import LEGACY, scope
+from .models import PushSub, User
 from .account_models import AccountProfile, AccountActivity, AccountSession, StaffInvitation
 from .security import current_user, hash_password, verify_password, now_utc, record_activity
 
@@ -37,7 +38,7 @@ def enabled():
 
 def account(identity=Depends(current_user), db=Depends(get_db)):
     enabled()
-    user = db.scalar(select(User).where(User.username == identity["username"]))
+    user = db.scalar(select(User).filter_by(id=identity["user_id"], restaurant_id=scope(db), disabled=False))
     if not user:
         raise HTTPException(404, "Account not found")
     return user
@@ -100,6 +101,7 @@ def sessions(user=Depends(account), identity=Depends(current_user), db=Depends(g
 
 
 def revoke_all(db, user_id):
+    db.execute(delete(PushSub).filter_by(user_id=user_id))
     db.execute(update(AccountSession).where(AccountSession.user_id == user_id,
                AccountSession.revoked_at.is_(None)).values(revoked_at=now_utc()))
 
@@ -139,6 +141,7 @@ def signout_session(sid: str, request: Request, user=Depends(account), identity=
         raise HTTPException(400, "Use Sign out for your current session")
     if row.revoked_at is None:
         row.revoked_at = now_utc()
+        db.execute(delete(PushSub).filter_by(session_id=row.id))
         record_activity(db, user.id, "SESSION_REVOKED", device(request))
         db.commit()
     return {"ok": True}
@@ -149,6 +152,7 @@ def logout(request: Request, user=Depends(account), identity=Depends(current_use
     row = db.get(AccountSession, identity["session_id"])
     if row and row.revoked_at is None:
         row.revoked_at = now_utc()
+        db.execute(delete(PushSub).filter_by(session_id=row.id))
         record_activity(db, user.id, "LOGOUT", device(request))
         db.commit()
     return {"ok": True}
@@ -158,6 +162,8 @@ def logout(request: Request, user=Depends(account), identity=Depends(current_use
 def invitation(request: Request, user=Depends(account), db=Depends(get_db)):
     if user.role != "manager":
         raise HTTPException(403, "Manager access required")
+    if scope(db) != LEGACY or recovery_mail.configured():
+        raise HTTPException(403, "Use an email invitation from Team Management.")
     code = secrets.token_urlsafe(32)
     expiry = now_utc() + timedelta(hours=24)
     db.add(StaffInvitation(code_hash=digest(code), created_by=user.id, expires_at=expiry))
@@ -172,10 +178,15 @@ def register(body: RegisterBody, request: Request, db=Depends(get_db)):
     email = body.username.strip().lower()
     if not EMAIL.fullmatch(email):
         raise HTTPException(422, "Invalid email")
+    if recovery_mail.configured() or len(body.invite_code.strip()) == 24:
+        from .workspaces import accept_invite
+        return accept_invite(db, email, body.password, body.invite_code.strip(), request)
     if db.scalar(select(User).where(User.username == email)):
         raise HTTPException(409, "Account already exists")
     now = now_utc()
-    result = db.execute(update(StaffInvitation).where(StaffInvitation.code_hash == digest(body.invite_code.strip()),
+    legacy_managers = select(User.id).filter_by(restaurant_id=LEGACY, role="manager", disabled=False)
+    result = db.execute(update(StaffInvitation).where(StaffInvitation.created_by.in_(legacy_managers),
+                        StaffInvitation.code_hash == digest(body.invite_code.strip()),
                         StaffInvitation.used_at.is_(None), StaffInvitation.expires_at > now).values(used_at=now))
     if result.rowcount != 1:
         db.rollback()

@@ -1,7 +1,9 @@
 ﻿import type { ReactNode } from "react";
-import { Navigate, Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "../hooks/useAuth";
+import { getDefaultRoute, getNavigationItems } from "../config/navigation";
+import SessionRedirect from "./SessionRedirect";
 import PageLoader from "../components/common/PageLoader";
 
 interface PublicRouteProps {
@@ -11,20 +13,19 @@ interface PublicRouteProps {
 function PublicRoute({ children }: PublicRouteProps) {
   const { user, ready } = useAuth();
 
-  if (!ready) {
-    return <PageLoader />;
-  }
+  const { state } = useLocation();
+  if (!ready) return <PageLoader />;
 
   if (user) {
-    if (user.role === "manager") {
-      return <Navigate to="/" replace />;
-    }
-
-    if (user.role === "waiter") {
-      return <Navigate to="/waiter" replace />;
-    }
-
-    return <Navigate to="/unauthorized" replace />;
+    // Only return to a known page that this role can open.
+    const from = state?.from;
+    const page = getNavigationItems(user.role).find(item => item.path === from?.pathname);
+    const destination = page ? {
+      pathname: page.path,
+      search: typeof from.search === "string" && from.search.startsWith("?") ? from.search : "",
+      hash: typeof from.hash === "string" && from.hash.startsWith("#") ? from.hash : "",
+    } : getDefaultRoute(user.role);
+    return <SessionRedirect to={destination} />;
   }
 
   return <>{children ?? <Outlet />}</>;

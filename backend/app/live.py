@@ -8,7 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import config
-from .models import CleaningAssignment, Event, Setting, Visit
+from .tenancy import scope, LEGACY
+from .models import Restaurant, CleaningAssignment, Event, Setting, Visit
 from .schemas import EventIn
 
 
@@ -25,12 +26,18 @@ def iso(dt: datetime | None) -> str | None:
 
 def get_settings(db: Session) -> dict:
     s = dict(config.DEFAULT_SETTINGS)
-    for row in db.scalars(select(Setting)):
+    for row in db.scalars(select(Setting).filter_by(restaurant_id=scope(db))):
         s[row.key] = row.value
     return s
 
 
-def layout() -> dict:
+def layout(db=None) -> dict:
+    if db is not None:
+        restaurant = db.get(Restaurant, scope(db))
+        if restaurant and restaurant.floor:
+            return restaurant.floor
+        if scope(db) != LEGACY:
+            raise RuntimeError("Missing restaurant floor")
     return json.loads(config.LAYOUT_FILE.read_text(encoding="utf-8"))
 
 
@@ -61,13 +68,13 @@ class LiveStore:
     def load_from_db(self, db: Session):
         self.reset()
 
-        valid_ids = {t["id"] for t in layout()["tables"]}
+        valid_ids = {t["id"] for t in layout(db)["tables"]}
 
         for tid in valid_ids:
             self.tables[tid] = self._blank()
 
             e = db.scalars(
-                select(Event)
+                select(Event).where(Event.restaurant_id == scope(db))
                 .where(Event.table_id == tid)
                 .order_by(Event.ts.desc())
                 .limit(1)
@@ -77,7 +84,7 @@ class LiveStore:
                 continue
 
             v = db.scalars(
-                select(Visit)
+                select(Visit).where(Visit.restaurant_id == scope(db))
                 .where(
                     Visit.table_id == tid,
                     Visit.end.is_(None)
@@ -98,7 +105,7 @@ class LiveStore:
                 "waiter_arrived_at": v.waiter_arrived_at if v else None,
             }
             if e.state == "NEEDS_CLEARING":
-                cleaning = db.get(CleaningAssignment, tid)
+                cleaning = db.get(CleaningAssignment, (scope(db), tid))
                 self.tables[tid]["assigned_waiter"] = cleaning.waiter_username if cleaning else None
 
     def snapshot(self, db: Session, now: datetime | None = None) -> list[dict]:
@@ -106,12 +113,12 @@ class LiveStore:
         st = get_settings(db)
         out = []
 
-        ids = [t["id"] for t in layout()["tables"]]
+        ids = [t["id"] for t in layout(db)["tables"]]
 
         for tid in ids:
             t = self.tables.get(tid) or self._blank()
             if t["state"] == "NEEDS_CLEARING":
-                cleaning = db.get(CleaningAssignment, tid)
+                cleaning = db.get(CleaningAssignment, (scope(db), tid))
                 t["assigned_waiter"] = cleaning.waiter_username if cleaning else None
 
             seated = (
@@ -169,6 +176,24 @@ class LiveStore:
 
 
 store = LiveStore()
+_stores: dict[int, LiveStore] = {}
+
+
+def store_for(db: Session) -> LiveStore:
+    rid = scope(db)
+    if rid == LEGACY:
+        return store
+    if rid not in _stores:
+        current = LiveStore()
+        current.load_from_db(db)
+        _stores.setdefault(rid, current)
+    return _stores[rid]
+
+
+def reset_stores():
+    _stores.clear()
+    store.reset()
+
 
 
 def apply_event(
@@ -177,11 +202,13 @@ def apply_event(
     live: bool = True,
     commit: bool = True
 ) -> dict:
+    store = store_for(db)
     ts = e.ts or utcnow()
     state = "OCCUPIED" if e.state == "SERVICE_DUE" else e.state
 
     # Save event.
     db.add(Event(
+        restaurant_id=scope(db),
         camera_id=e.camera_id,
         table_id=e.table_id,
         state=state,
@@ -193,7 +220,7 @@ def apply_event(
 
     # Find the current open customer visit.
     open_visit = db.scalars(
-        select(Visit)
+        select(Visit).where(Visit.restaurant_id == scope(db))
         .where(
             Visit.table_id == e.table_id,
             Visit.end.is_(None)
@@ -206,6 +233,7 @@ def apply_event(
     if state in OCC_STATES:
         if open_visit is None:
             open_visit = Visit(
+                restaurant_id=scope(db),
                 table_id=e.table_id,
                 start=ts,
                 people=max(1, e.people_count),
@@ -229,7 +257,7 @@ def apply_event(
     # Camera-generated READY/FREE (or a new occupied cycle) must not leave a
     # stale waiter assignment attached to the next cleaning cycle.
     if state != "NEEDS_CLEARING":
-        cleaning_assignment = db.get(CleaningAssignment, e.table_id)
+        cleaning_assignment = db.get(CleaningAssignment, (scope(db), e.table_id))
         if cleaning_assignment is not None:
             db.delete(cleaning_assignment)
 

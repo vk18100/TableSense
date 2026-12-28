@@ -82,7 +82,9 @@ def test_auth_roles_and_ingest_key(tmp_path):
 
             cleaned = c.post("/api/tables/T02/cleaned", headers=hw)
             assert cleaned.status_code == 200, cleaned.text
-            snapshot = c.get("/api/tables", headers=hw).json()
+            # A completed task disappears from the waiter's feed.
+            assert c.get("/api/tables", headers=hw).json()["tables"] == []
+            snapshot = c.get("/api/tables", headers=hm).json()
             t02 = next(t for t in snapshot["tables"] if t["table_id"] == "T02")
             assert t02["state"] == "READY"
             assert t02["assigned_waiter"] is None

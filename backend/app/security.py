@@ -12,8 +12,9 @@ from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from . import config
-from .db import SessionLocal
-from .models import User
+from .db import SessionLocal, get_db
+from .tenancy import bind, key_hash, LEGACY
+from .models import Restaurant, User
 from .account_models import AccountSession, AccountActivity
 from sqlalchemy import select
 
@@ -56,6 +57,8 @@ def record_activity(db, user_id, action, device=""):
 
 
 def issue_session(db, user, device="", hours=12):
+    if user.disabled:
+        raise HTTPException(403, "Account access has been removed")
     now = now_utc()
     expiry = now + timedelta(hours=hours)
     sid = secrets.token_hex(24)
@@ -89,19 +92,28 @@ def decode_token(token: str) -> dict | None:
         if not session or session.revoked_at or session.expires_at <= now_utc():
             return None
         user = db.get(User, session.user_id)
-        if not user or user.username != data["sub"] or user.role != data["role"]:
+        if not user or user.disabled or user.username != data["sub"] or user.role != data["role"]:
             return None
         if not hmac.compare_digest(password_version(user.password_hash), data["pv"]):
             return None
-        return {"username": user.username, "role": user.role, "session_id": session.id}
+        return {**identity(db, user), "session_id": session.id, "user_id": user.id}
+
+
+def identity(db, user):
+    workspace = db.get(Restaurant, user.restaurant_id)
+    return {"username": user.username, "role": user.role, "restaurant_id": user.restaurant_id,
+            "restaurant_name": workspace.name if workspace else "Restaurant workspace",
+            "is_owner": user.is_owner}
 
 
 def current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme), db=Depends(get_db)
 ) -> dict:
 
     if not config.AUTH_ENABLED:
+        bind(db, LEGACY)
         return {
+            "restaurant_id": LEGACY,
             "username": "dev",
             "role": "manager"
         }
@@ -120,6 +132,7 @@ def current_user(
             detail="Invalid or expired token"
         )
 
+    bind(db, user["restaurant_id"])
     return user
 
 
@@ -137,11 +150,18 @@ def require_role(*roles: str):
     return dep
 
 
-def check_ingest_key(
-    x_api_key: str | None = Header(None)
-):
-    if config.INGEST_API_KEY and x_api_key != config.INGEST_API_KEY:
-        raise HTTPException(
-            status_code=401,
-            detail="Bad API key"
-        )
+def check_ingest_key(x_api_key: str | None = Header(None), db=Depends(get_db)):
+    if not config.AUTH_ENABLED and not config.INGEST_API_KEY:
+        bind(db, LEGACY)
+        return
+    if x_api_key:
+        target = db.scalar(select(Restaurant.id).where(Restaurant.ingest_hash == key_hash(x_api_key)))
+        if target and config.AUTH_ENABLED:
+            bind(db, target)
+            return
+        if config.INGEST_API_KEY and hmac.compare_digest(x_api_key.encode(), config.INGEST_API_KEY.encode()):
+            primary = db.get(Restaurant, LEGACY)
+            if primary and not primary.ingest_hash:
+                bind(db, LEGACY)
+                return
+    raise HTTPException(401, "Bad API key")

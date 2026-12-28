@@ -101,7 +101,7 @@ def test_ready_event_clears_stale_cleaning_assignment(client):
             EventIn(table_id="T02", state="READY", people_count=0),
             live=True,
         )
-        assert db.get(CleaningAssignment, "T02") is None
+        assert db.get(CleaningAssignment, (1, "T02")) is None
 
     table = {
         t["table_id"]: t
