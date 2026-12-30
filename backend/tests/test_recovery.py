@@ -31,7 +31,7 @@ def station(tmp_path, monkeypatch):
     monkeypatch.delenv("CAMERA_LOCAL_DEMO", raising=False)
     for key, value in dict(
         AUTH_ENABLED=True, JWT_SECRET=secrets.token_hex(32),
-        PASSWORD_RESET_SECRET=secrets.token_hex(32), RESEND_API_KEY="test-only",
+        PASSWORD_RESET_SECRET=secrets.token_hex(32), EMAIL_PROVIDER="resend", RESEND_API_KEY="test-only",
         RESET_EMAIL_FROM="team@example.org", MANAGER_RECOVERY_EMAIL="owner@example.org",
         WAITER_RECOVERY_EMAIL="",
     ).items():
@@ -182,14 +182,17 @@ def test_disabled_and_malformed_requests(station, monkeypatch):
     assert not outbox
 
 
-def test_mail_transport_and_failure_privacy(monkeypatch, caplog):
+@pytest.mark.parametrize("provider", ["resend", "brevo"])
+def test_mail_transport_and_failure_privacy(monkeypatch, caplog, provider):
     from types import SimpleNamespace
 
     monkeypatch.delenv("CAMERA_LOCAL_DEMO", raising=False)
     monkeypatch.setattr(config, "AUTH_ENABLED", True)
     monkeypatch.setattr(config, "PASSWORD_RESET_SECRET", secrets.token_hex(32))
     monkeypatch.setattr(config, "RESET_EMAIL_FROM", "auth@example.org")
+    monkeypatch.setattr(config, "EMAIL_PROVIDER", provider)
     monkeypatch.setattr(config, "RESEND_API_KEY", "fake-test-key")
+    monkeypatch.setattr(config, "BREVO_API_KEY", "other-test-key")
     sent = []
 
     def post(url, **options):
@@ -200,15 +203,57 @@ def test_mail_transport_and_failure_privacy(monkeypatch, caplog):
     recovery_mail.send_email(EMAIL + ",other@example.org", "subject", "123456")
     assert not sent
     recovery_mail.send_email(EMAIL, "subject", "123456")
-    url, options = sent[0]
-    assert url == "https://api.resend.com/emails"
-    assert options["headers"]["Authorization"] == "Bearer fake-test-key"
-    assert options["json"]["to"] == [EMAIL]
-    assert options["json"]["text"] == "123456"
+    (url, options), = sent
+    if provider == "brevo":
+        assert url == "https://api.brevo.com/v3/smtp/email"
+        assert options["headers"] == {"api-key": "other-test-key"}
+        assert options["json"] == {
+            "sender": {"name": "TableSense", "email": "auth@example.org"},
+            "to": [{"email": EMAIL}], "subject": "subject", "textContent": "123456",
+        }
+    else:
+        assert url == "https://api.resend.com/emails"
+        assert options["headers"] == {"Authorization": "Bearer fake-test-key"}
+        assert options["json"] == {
+            "from": "TableSense <auth@example.org>", "to": [EMAIL],
+            "subject": "subject", "text": "123456",
+        }
     assert not options["follow_redirects"]
     assert "403" in caplog.text
-    for value in [EMAIL, "fake-test-key", "123456", "private-response"]:
+    for value in [EMAIL, "fake-test-key", "other-test-key", "123456", "private-response"]:
         assert value not in caplog.text
+
+
+@pytest.mark.parametrize("provider, key", [
+    ("brevo", ""), ("brevo", "  "), ("brevo", "bad\nheader"), ("unknown", "test"),
+])
+def test_invalid_provider_or_key_never_falls_back_to_resend(station, monkeypatch, provider, key):
+    client, _, outbox = station
+    monkeypatch.setattr(config, "EMAIL_PROVIDER", provider)
+    monkeypatch.setattr(config, "BREVO_API_KEY", key)
+    assert not recovery_mail.configured()
+    assert client.post(REQUEST, json={"username": EMAIL}).status_code == 503
+    assert not outbox
+
+
+def test_brevo_timeout_does_not_leak_the_request(monkeypatch, caplog):
+    monkeypatch.delenv("CAMERA_LOCAL_DEMO", raising=False)
+    monkeypatch.setattr(config, "AUTH_ENABLED", True)
+    monkeypatch.setattr(config, "PASSWORD_RESET_SECRET", secrets.token_hex(32))
+    monkeypatch.setattr(config, "RESET_EMAIL_FROM", "auth@example.org")
+    monkeypatch.setattr(config, "EMAIL_PROVIDER", "brevo")
+    monkeypatch.setattr(config, "BREVO_API_KEY", "test-only")
+    calls = []
+
+    def timeout(url, **options):
+        calls.append(url)
+        raise recovery_mail.httpx.ReadTimeout("private transport detail")
+
+    monkeypatch.setattr(recovery_mail.httpx, "post", timeout)
+    recovery_mail.send_email(EMAIL, "subject", "123456")
+    assert calls == ["https://api.brevo.com/v3/smtp/email"]
+    assert "could not be confirmed" in caplog.text
+    assert "private transport detail" not in caplog.text
 
 
 def test_hourly_account_limit(station):

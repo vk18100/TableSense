@@ -4,9 +4,11 @@ Select **Forgot password?** on the sign-in page. Enter the same email or usernam
 
 ## Enable email delivery
 
-The web service sends email over HTTPS with [Resend](https://resend.com/docs/api-reference/emails/send-email). No extra Python packages are required.
+Password resets, restaurant verification and team invitations use one HTTPS email provider. TableSense sends each message to the selected provider only. An invalid provider name or a missing key disables email.
 
-1. [Verify a sending domain](https://resend.com/docs/dashboard/domains/introduction) you control. Create a [sending API key](https://resend.com/docs/dashboard/api-keys/introduction) restricted to that domain.
+1. Choose a provider and verify the sender.
+   - **Brevo** — [Verify the sender address](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email) and [create an API key](https://help.brevo.com/hc/en-us/articles/40159485019794-Create-and-manage-your-API-keys) with permission to send transactional email. Use the HTTPS API key. An SMTP password won't work. Brevo can rewrite the sending address for a free mailbox such as Gmail. Check delivery before enabling public signup.
+   - **Resend** — [Verify a sending domain](https://resend.com/docs/dashboard/domains/introduction) you control. Create a [sending API key](https://resend.com/docs/dashboard/api-keys/introduction) restricted to that domain.
 2. Generate a separate reset secret locally with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Keep the output private.
 3. On Render, open **tablesense-api → Environment**. Set the variables below in the backend service. For local development use the root `.env` instead. Keep secrets out of Git and frontend variables.
 4. Restart or redeploy the backend with authentication enabled. Startup creates the two recovery tables through the existing schema setup. Use persistent storage. All workers must share the database and secret.
@@ -16,8 +18,12 @@ The web service sends email over HTTPS with [Resend](https://resend.com/docs/api
 | --- | --- |
 | AUTH_ENABLED | true |
 | PASSWORD_RESET_SECRET | Independent random secret of at least 32 characters |
-| RESEND_API_KEY | Sending key from the email provider |
-| RESET_EMAIL_FROM | Single address on the verified domain, without a display name |
+| EMAIL_PROVIDER | `brevo` or `resend`. Existing installations default to `resend`. |
+| BREVO_API_KEY | Required only for Brevo |
+| RESEND_API_KEY | Required only for Resend |
+| RESET_EMAIL_FROM | One verified sender address without a display name |
+| APP_ORIGIN | Public HTTPS site URL for invitation links |
+| ALLOW_RESTAURANT_SIGNUP | Set to `false` until email delivery is verified. Set to `true` to allow new owners. |
 | MANAGER_RECOVERY_EMAIL | Private inbox for the built-in manager username |
 | WAITER_RECOVERY_EMAIL | Separate private inbox for the built-in waiter username |
 
