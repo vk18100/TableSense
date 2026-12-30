@@ -14,7 +14,7 @@ def test_restaurant_workspaces(tmp_path):
                DATABASE_URL=f"sqlite:///{tmp_path / 'teams.db'}", AUTH_ENABLED="true",
                SEED_USERS="true", CAMERA_LOCAL_DEMO="0", ALLOW_RESTAURANT_SIGNUP="true",
                PASSWORD_RESET_SECRET=secrets.token_hex(32), JWT_SECRET=secrets.token_hex(32),
-               RESEND_API_KEY="fake", RESET_EMAIL_FROM="test@example.org",
+               EMAIL_PROVIDER="brevo", BREVO_API_KEY="fake", RESEND_API_KEY="", RESET_EMAIL_FROM="test@example.org",
                ALERT_CHECK_SECONDS="3600", MANAGER_PASSWORD=secrets.token_urlsafe(18))
     subprocess.run([sys.executable, str(Path(__file__).resolve())], env=env, cwd=backend,
                    check=True, timeout=60)
@@ -180,11 +180,20 @@ def exercise(client, mail):
 
 
 if __name__ == "__main__":
+    import httpx
     from fastapi.testclient import TestClient
     from app import recovery_mail
     from app.main import app
 
     outbox = []
-    recovery_mail.send_email = lambda to, subject, message: outbox.append((to, message))
+
+    def capture_email(url, *, headers, json, **kwargs):
+        assert url == "https://api.brevo.com/v3/smtp/email"
+        assert headers == {"api-key": "fake"}
+        assert len(json["to"]) == 1
+        outbox.append((json["to"][0]["email"], json["textContent"]))
+        return httpx.Response(201)
+
+    recovery_mail.httpx.post = capture_email
     with TestClient(app) as c:
         exercise(c, outbox)
