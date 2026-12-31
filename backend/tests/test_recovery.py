@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import sessionmaker
 
 from app import config, recovery, recovery_mail, security
@@ -123,6 +124,28 @@ def test_resend_and_private_recipients(station, monkeypatch):
     assert new == "000002"
     assert verify(client, "000001", "manager").status_code == 400
     assert verify(client, new, "manager").status_code == 200
+
+
+def test_quota_when_insert_rowcount_is_unknown(station, monkeypatch):
+    _, sessions, _ = station
+    # PostgreSQL with psycopg can report -1 even after a successful insert.
+    monkeypatch.setattr(CursorResult, "rowcount", -1)
+    with sessions() as db:
+        assert recovery.take_slot(db, "test", 2, 60)
+        assert recovery.take_slot(db, "test", 2, 60)
+        assert not recovery.take_slot(db, "test", 2, 60)
+        assert db.get(RecoveryQuota, "test").count == 2
+
+
+def test_concurrent_requests_share_one_quota_slot(station):
+    _, sessions, _ = station
+
+    def reserve(_):
+        with sessions.begin() as db:
+            return recovery.take_slot(db, "shared", 1, 60)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert sum(pool.map(reserve, range(4))) == 1
 
 
 def test_exhausted_attempts_and_throttle(station):
