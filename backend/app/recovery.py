@@ -66,11 +66,12 @@ def take_slot(db: Session, key: str, limit: int, seconds: int) -> bool:
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
     db.execute(delete(RecoveryQuota).where(RecoveryQuota.key == key, RecoveryQuota.expires_at <= now))
     statement = insert(RecoveryQuota).values(key=key, count=1, expires_at=now + timedelta(seconds=seconds))
-    result = db.execute(statement.on_conflict_do_update(
+    reserve = statement.on_conflict_do_update(
         index_elements=[RecoveryQuota.key], set_={"count": RecoveryQuota.count + 1},
         where=RecoveryQuota.count < limit,
-    ))
-    return result.rowcount == 1
+    )
+    # INSERT rowcount can be unknown. Only a successful reservation returns a row.
+    return db.scalar(reserve.returning(RecoveryQuota.count)) is not None
 
 
 def guard(request: Request, response: Response, db: Session = Depends(get_db)):
