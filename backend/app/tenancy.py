@@ -1,4 +1,6 @@
 """Restaurant scoping for authenticated requests, camera agents and existing data."""
+import base64
+import binascii
 import hashlib
 import hmac
 import secrets
@@ -38,11 +40,26 @@ def new_connection_key(kind: str) -> tuple[str, str]:
     return key, connection_tag(key, kind)
 
 
+def _is_device_token(encoded: str) -> bool:
+    """Accept only the canonical unpadded spelling produced by token_urlsafe(32)."""
+    if len(encoded) != 43 or not encoded.isascii():
+        return False
+    try:
+        data = base64.b64decode(encoded + "=", altchars=b"-_", validate=True)
+    except binascii.Error:
+        return False
+    if len(data) != 32:
+        return False
+    canonical = base64.urlsafe_b64encode(data).rstrip(b"=")
+    return hmac.compare_digest(canonical, encoded.encode("ascii"))
+
+
 def connection_owner(db, key: str, kind: str):
     column = {"agent": Restaurant.agent_hash, "ingest": Restaurant.ingest_hash}[kind]
-    if key.startswith(f"ts_{kind}_") and len(key) > 43:
+    prefix = f"ts_{kind}_"
+    if len(key) == len(prefix) + 43 and key.startswith(prefix) and _is_device_token(key[len(prefix):]):
         tag = connection_tag(key, kind)
-    elif len(key) == 43:
+    elif _is_device_token(key):
         # Read-only compatibility for previously issued token_urlsafe(32) keys.
         tag = hashlib.sha256(key.encode()).hexdigest()
     else:

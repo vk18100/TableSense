@@ -129,21 +129,32 @@ def test_ws_rejects_query_string_auth_and_waits_for_valid_first_frame(signin, mo
         assert ws.receive()["code"] == 4408
 
 
-def test_no_key_rotation_is_needed_for_existing_installations(signin):
+@pytest.mark.parametrize("kind", ["ingest", "agent"])
+def test_no_key_rotation_is_needed_for_existing_installations(signin, kind):
     _, sessions, _ = signin
     legacy = secrets.token_urlsafe(32)
-    new, tag = new_connection_key("agent")
+    other = "agent" if kind == "ingest" else "ingest"
+    new, tag = new_connection_key(other)
     with sessions.begin() as db:
         restaurant = db.get(Restaurant, 1)
-        restaurant.ingest_hash = hashlib.sha256(legacy.encode()).hexdigest()
-        restaurant.agent_hash = tag
+        setattr(restaurant, kind + "_hash", hashlib.sha256(legacy.encode()).hexdigest())
+        setattr(restaurant, other + "_hash", tag)
         db.flush()
         assert new != tag and len(tag) == 64
-        assert connection_owner(db, legacy, "ingest") == 1
-        assert connection_owner(db, new, "agent") == 1
-        assert connection_owner(db, new, "ingest") is None
-        assert connection_owner(db, legacy, "agent") is None
-        assert connection_owner(db, tag, "agent") is None
+        assert connection_owner(db, legacy, kind) == 1
+        assert connection_owner(db, new, other) == 1
+        assert connection_owner(db, new, kind) is None
+        assert connection_owner(db, legacy, other) is None
+        assert connection_owner(db, tag, other) is None
+        assert not db.dirty
+
+
+def test_invalid_device_tokens_are_rejected_before_lookup():
+    # The last two bits of a 32-byte token's last base64 digit must be zero.
+    for invalid in ("A" * 42 + "B", "A" * 42 + "=", "+" * 43, "é" * 43,
+                    "A" * 42, "A" * 44, "!" * 43):
+        for prefix in ("", "ts_agent_"):
+            assert connection_owner(None, prefix + invalid, "agent") is None
 
 
 def test_mailbox_accepts_one_address_and_plus_aliases():
