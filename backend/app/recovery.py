@@ -16,7 +16,7 @@ from .accounts import device, revoke_all
 from .db import SessionLocal, get_db
 from .models import User
 from .rate_limits import clear_account_limit, take_slot
-from .security import hash_password, now_utc, record_activity, verify_password
+from .security import suspended, hash_password, now_utc, record_activity, verify_password
 
 CODE_MINUTES = 10
 TICKET_MINUTES = 5
@@ -92,7 +92,8 @@ router = APIRouter(prefix="/api/auth", dependencies=[Depends(guard)], route_clas
 
 
 def lookup(db: Session, username: str) -> User | None:
-    return db.scalar(select(User).where(User.username == username.strip().lower(), User.disabled.is_(False)))
+    user = db.scalar(select(User).where(User.username == username.strip().lower(), User.disabled.is_(False)))
+    return user if user and not suspended(db, user) else None
 
 
 def issue_code(username: str):

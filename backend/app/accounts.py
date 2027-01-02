@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from . import config, recovery_mail
 from .db import get_db
 from .tenancy import LEGACY, scope
-from .models import PushSub, User
+from .models import PushSub, Restaurant, User
 from .account_models import AccountProfile, AccountActivity, AccountSession, StaffInvitation
 from .security import current_user, hash_password, verify_password, now_utc, record_activity
 
@@ -183,7 +183,11 @@ def register(body: RegisterBody, request: Request, db=Depends(get_db)):
     if db.scalar(select(User).where(User.username == email)):
         raise HTTPException(409, "Account already exists")
     now = now_utc()
-    legacy_managers = select(User.id).filter_by(restaurant_id=LEGACY, role="manager", disabled=False)
+    workspace = db.get(Restaurant, LEGACY)
+    if workspace and workspace.platform_suspended:
+        raise HTTPException(400, "This invitation is no longer active.")
+    legacy_managers = select(User.id).filter_by(restaurant_id=LEGACY, role="manager",
+                                                disabled=False, platform_suspended=False)
     result = db.execute(update(StaffInvitation).where(StaffInvitation.created_by.in_(legacy_managers),
                         StaffInvitation.code_hash == digest(body.invite_code.strip()),
                         StaffInvitation.used_at.is_(None), StaffInvitation.expires_at > now).values(used_at=now))

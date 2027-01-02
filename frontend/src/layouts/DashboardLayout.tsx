@@ -517,7 +517,7 @@ export function DashboardLayout({
               <div className="flex flex-wrap items-center gap-3">
                 {user && (
                   <span className="capitalize">
-                    {user.role} workspace
+                    {location.pathname === "/admin" ? "Platform administration" : user.role + " workspace"}
                   </span>
                 )}
 

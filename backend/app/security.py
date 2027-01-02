@@ -56,8 +56,23 @@ def record_activity(db, user_id, action, device=""):
     db.add(AccountActivity(user_id=user_id, action=action, device=device[:300], created_at=now_utc()))
 
 
+def suspended(db, user):
+    workspace = db.get(Restaurant, user.restaurant_id)
+    return user.platform_suspended or bool(workspace and workspace.platform_suspended)
+
+
+def platform_admin(db, user):
+    # Only the immutable login of an OTP-verified founder can be provisioned.
+    if not (config.AUTH_ENABLED and user.is_owner and user.role == "manager"
+            and "@" in user.username and not user.disabled
+            and config.PLATFORM_ADMIN_ACCOUNT == f"{user.id}:{user.username}"):
+        return False
+    return db.scalar(select(AccountActivity.id).filter_by(
+        user_id=user.id, action="RESTAURANT_CREATED").limit(1)) is not None
+
+
 def issue_session(db, user, device="", hours=12):
-    if user.disabled:
+    if user.disabled or suspended(db, user):
         raise HTTPException(403, "Account access has been removed")
     now = now_utc()
     expiry = now + timedelta(hours=hours)
@@ -65,6 +80,7 @@ def issue_session(db, user, device="", hours=12):
     db.add(AccountSession(id=sid, user_id=user.id, device=device[:300], created_at=now, expires_at=expiry))
     record_activity(db, user.id, "LOGIN_SUCCESS", device)
     token = jwt.encode({"sub": user.username, "role": user.role, "jti": sid,
+                        "platform_admin": platform_admin(db, user),
                         "pv": password_version(user.password_hash),
                         "exp": expiry.replace(tzinfo=timezone.utc)}, config.JWT_SECRET, algorithm="HS256")
     db.commit()
@@ -94,16 +110,21 @@ def decode_token(token: str) -> dict | None:
         user = db.get(User, session.user_id)
         if not user or user.disabled or user.username != data["sub"] or user.role != data["role"]:
             return None
+        if suspended(db, user):
+            return None
         if not hmac.compare_digest(password_version(user.password_hash), data["pv"]):
             return None
-        return {**identity(db, user), "session_id": session.id, "user_id": user.id}
+        result = identity(db, user)
+        # A session issued before the grant must never acquire admin permissions.
+        result["is_super_admin"] = data.get("platform_admin") is True and result["is_super_admin"]
+        return {**result, "session_id": session.id, "user_id": user.id}
 
 
 def identity(db, user):
     workspace = db.get(Restaurant, user.restaurant_id)
     return {"username": user.username, "role": user.role, "restaurant_id": user.restaurant_id,
             "restaurant_name": workspace.name if workspace else "Restaurant workspace",
-            "is_owner": user.is_owner}
+            "is_owner": user.is_owner, "is_super_admin": platform_admin(db, user)}
 
 
 def current_user(
@@ -161,7 +182,7 @@ def check_ingest_key(x_api_key: str | None = Header(None), db=Depends(get_db)):
             return
         if config.INGEST_API_KEY and hmac.compare_digest(x_api_key.encode(), config.INGEST_API_KEY.encode()):
             primary = db.get(Restaurant, LEGACY)
-            if primary and not primary.ingest_hash:
+            if primary and not primary.platform_suspended and not primary.ingest_hash:
                 bind(db, LEGACY)
                 return
     raise HTTPException(401, "Bad API key")

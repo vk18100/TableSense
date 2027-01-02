@@ -64,7 +64,7 @@ def connection_owner(db, key: str, kind: str):
         tag = hashlib.sha256(key.encode()).hexdigest()
     else:
         return None
-    return db.scalar(select(Restaurant.id).where(column == tag))
+    return db.scalar(select(Restaurant.id).where(column == tag, Restaurant.platform_suspended.is_(False)))
 
 
 def initialize_schema(engine):
@@ -72,7 +72,9 @@ def initialize_schema(engine):
     with engine.begin() as conn:
         metadata = inspect(conn)
         for table, additions in {
-            "users": {"restaurant_id": "INTEGER NOT NULL DEFAULT 1",
+            "restaurants": {"platform_suspended": "BOOLEAN NOT NULL DEFAULT FALSE"},
+            "users": {"platform_suspended": "BOOLEAN NOT NULL DEFAULT FALSE",
+                      "restaurant_id": "INTEGER NOT NULL DEFAULT 1",
                       "is_owner": "BOOLEAN NOT NULL DEFAULT FALSE",
                       "disabled": "BOOLEAN NOT NULL DEFAULT FALSE"},
             "events": {"restaurant_id": "INTEGER NOT NULL DEFAULT 1"},

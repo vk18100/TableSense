@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, Integer, String, Text
+from sqlalchemy import false, JSON, Boolean, DateTime, Float, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -8,6 +8,7 @@ from .db import Base
 
 class Restaurant(Base):
     __tablename__ = "restaurants"
+    platform_suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(80))
     floor: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -54,6 +55,7 @@ class Setting(Base):
 
 class User(RestaurantRow, Base):
     __tablename__ = "users"
+    platform_suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     is_owner: Mapped[bool] = mapped_column(Boolean, default=False)
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

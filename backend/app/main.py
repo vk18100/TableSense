@@ -21,7 +21,9 @@ from .db import SessionLocal, engine, get_db
 from .live import apply_event, get_settings, layout, store_for, reset_stores, utcnow
 from .models import CleaningAssignment, PushSub, Setting, User, Visit, Restaurant
 from .schemas import EventIn, HeartbeatIn, LoginIn, PushSubIn, SettingsIn
+from .admin import router as admin_router
 from .security import (
+    suspended,
     check_ingest_key, current_user, decode_token,
     hash_password, make_token, require_role, verify_password, issue_session, record_activity, identity
 )
@@ -74,7 +76,7 @@ async def alert_loop():
         await asyncio.sleep(config.ALERT_CHECK_SECONDS)
         try:
             with SessionLocal() as db:
-                ids = db.scalars(select(Restaurant.id)).all() if config.AUTH_ENABLED else [LEGACY]
+                ids = db.scalars(select(Restaurant.id).filter_by(platform_suspended=False)).all() if config.AUTH_ENABLED else [LEGACY]
         except Exception as ex:
             print("restaurant lookup error", type(ex).__name__)
             continue
@@ -118,6 +120,7 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+app.include_router(admin_router)
 app.include_router(camera_router)
 app.include_router(accounts_router)
 app.include_router(workspace_router)
@@ -159,7 +162,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         u = db.scalar(select(User).where(User.username == username.lower()))
     device = request.headers.get("user-agent", "")[:300]
     valid = verify_password(body.password, u.password_hash if u else _DUMMY_PASSWORD_HASH)
-    if not u or u.disabled or not valid:
+    if not u or u.disabled or not valid or suspended(db, u):
         if u:
             record_activity(db, u.id, "LOGIN_FAILED", device)
             db.commit()
@@ -255,7 +258,7 @@ def get_waiters(
 ):
     waiters = db.scalars(
         select(User)
-        .where(User.restaurant_id == scope(db), User.role == "waiter", User.disabled.is_(False))
+        .where(User.restaurant_id == scope(db), User.role == "waiter", User.disabled.is_(False), User.platform_suspended.is_(False))
         .order_by(User.username)
     ).all()
 
@@ -282,7 +285,7 @@ async def assign_waiter(
 
     waiter = db.scalars(
         select(User).where(
-            User.restaurant_id == scope(db), User.disabled.is_(False),
+            User.restaurant_id == scope(db), User.disabled.is_(False), User.platform_suspended.is_(False),
             User.username == body.waiter_username,
             User.role == "waiter"
         )
