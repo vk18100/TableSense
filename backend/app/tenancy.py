@@ -1,4 +1,6 @@
 """Restaurant scoping for authenticated requests, camera agents and existing data."""
+import base64
+import binascii
 import hashlib
 import hmac
 import secrets
@@ -38,13 +40,32 @@ def new_connection_key(kind: str) -> tuple[str, str]:
     return key, connection_tag(key, kind)
 
 
+def _canonical_token(encoded: str) -> bytes | None:
+    """Accept only the canonical unpadded spelling produced by token_urlsafe(32)."""
+    if len(encoded) != 43 or not encoded.isascii():
+        return None
+    try:
+        data = base64.b64decode(encoded + "=", altchars=b"-_", validate=True)
+    except binascii.Error:
+        return None
+    if len(data) != 32:
+        return None
+    canonical = base64.urlsafe_b64encode(data).rstrip(b"=")
+    return canonical if hmac.compare_digest(canonical, encoded.encode("ascii")) else None
+
+
 def connection_owner(db, key: str, kind: str):
     column = {"agent": Restaurant.agent_hash, "ingest": Restaurant.ingest_hash}[kind]
-    if key.startswith(f"ts_{kind}_") and len(key) > 43:
+    prefix = f"ts_{kind}_"
+    if len(key) == 43:
+        # Read only the original fingerprints of random 256-bit device tokens.
+        # Human passwords use a salted KDF in security.py.
+        canonical = _canonical_token(key)
+        if canonical is None:
+            return None
+        tag = hashlib.sha256(canonical).hexdigest()
+    elif key.startswith(prefix) and _canonical_token(key[len(prefix):]) is not None:
         tag = connection_tag(key, kind)
-    elif len(key) == 43:
-        # Read-only compatibility for previously issued token_urlsafe(32) keys.
-        tag = hashlib.sha256(key.encode()).hexdigest()
     else:
         return None
     return db.scalar(select(Restaurant.id).where(column == tag))
