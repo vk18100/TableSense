@@ -23,7 +23,7 @@ from .models import CleaningAssignment, Restaurant, User, Visit
 from .oauth_models import SocialIdentity
 from .recovery import RecoveryRoute, digest, take_slot
 from .security import hash_password, now_utc, record_activity, require_role
-from .tenancy import key_hash, scope
+from .tenancy import new_connection_key, scope
 
 router = APIRouter(prefix="/api", route_class=RecoveryRoute)
 manager = require_role("manager")
@@ -55,7 +55,7 @@ class Address(BaseModel):
 
     def normalized(self):
         email = self.email.strip().lower()
-        if not recovery_mail.MAILBOX.fullmatch(email):
+        if not recovery_mail.valid_mailbox(email):
             raise HTTPException(422, "Enter a valid email address.")
         return email
 
@@ -314,8 +314,8 @@ async def rotate_key(kind: Literal["agent", "ingest"], response: Response,
     if not user["is_owner"]:
         raise HTTPException(403, "Only the owner can replace a connection key.")
     restaurant = db.get(Restaurant, scope(db))
-    raw = secrets.token_urlsafe(32)
-    setattr(restaurant, kind + "_hash", key_hash(raw))
+    raw, tag = new_connection_key(kind)
+    setattr(restaurant, kind + "_hash", tag)
     record_activity(db, user["user_id"], "KEY_ROTATED_" + kind.upper())
     db.commit()
     if kind == "agent":

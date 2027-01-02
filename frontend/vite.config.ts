@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
 
     server: {
-      host: true,
+      host: "localhost",
       port: 5173,
       strictPort: true,
 
@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => {
 
         "/ws": {
           target: websocket,
-          changeOrigin: true,
+          changeOrigin: false,
           ws: true,
         },
       },

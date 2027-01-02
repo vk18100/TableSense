@@ -13,7 +13,18 @@ import webbrowser
 from .sources import ROOT, discover
 
 
-def prepare(env, folder, port):
+def practice_password():
+    if not sys.stdin.isatty():
+        raise SystemExit("Run Test Cameras in an interactive terminal.")
+    while True:
+        value = getpass.getpass("Choose a temporary practice password (8-128 characters, hidden): ")
+        if 8 <= len(value) <= 128 and value.strip() and "\x00" not in value:
+            if secrets.compare_digest(value.encode(), getpass.getpass("Confirm password: ").encode()):
+                return value
+        print("Passwords must match and contain 8-128 characters. Try again.")
+
+
+def prepare(env, folder, port, *, manager_password=None):
     local = {k: v for k,v in env.items() if not k.startswith(("CAMERA_", "VITE_"))}
     url = f"http://127.0.0.1:{port}"
     local.update(
@@ -21,7 +32,7 @@ def prepare(env, folder, port):
         CAMERA_SERVER_URL=url, CAMERA_ALLOW_PUBLISH="1",
         CAMERA_AGENT_KEY=secrets.token_hex(32), INGEST_API_KEY=secrets.token_hex(32),
         DATABASE_URL="sqlite:///" + (folder / "practice.db").as_posix(),
-        JWT_SECRET=secrets.token_hex(64), MANAGER_PASSWORD=secrets.token_urlsafe(10),
+        JWT_SECRET=secrets.token_hex(64), MANAGER_PASSWORD=manager_password or secrets.token_urlsafe(24),
         WAITER_PASSWORD=secrets.token_urlsafe(24), APP_ORIGIN=url, CORS_ORIGINS=url,
         GOOGLE_CLIENT_ID="", GOOGLE_CLIENT_SECRET="", VAPID_PRIVATE_KEY="", VAPID_PUBLIC_KEY="",
         LAYOUT_FILE=str(ROOT / "backend/app/layout.json"), FORECAST_FILE=str(folder / "none.json"),
@@ -77,11 +88,13 @@ def main():
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
-        env = prepare(os.environ, Path(tmp), port)
+        env = prepare(os.environ, Path(tmp), port, manager_password=practice_password())
         server = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
              "--port", str(port), "--no-access-log", "--log-level", "warning"],
             cwd=ROOT / "backend", env=env)
+        env.pop("MANAGER_PASSWORD", None)
+        env.pop("WAITER_PASSWORD", None)
         agent = None
         try:
             url = env["CAMERA_SERVER_URL"]
@@ -105,7 +118,7 @@ def main():
             agent = subprocess.Popen([sys.executable, "-m", "camera_agent"], cwd=ROOT, env=env)
             print("\nOpen", url + "/cameras")
             print("Temporary username: manager")
-            print("Temporary password:", env["MANAGER_PASSWORD"])
+            print("Sign in with the practice password you chose for this session.")
             print("After sign-in choose Cameras > Add camera. Close this practice session with Ctrl+C.")
             print("Practice cameras, zones and events are discarded on exit.\n", flush=True)
             webbrowser.open(url + "/cameras")

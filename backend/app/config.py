@@ -1,6 +1,7 @@
 """All backend settings come from environment variables (see .env.example)."""
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -19,7 +20,29 @@ def _load_dotenv():
                 os.environ.setdefault(k.strip(), v)
 
 
+def browser_origins():
+    """Trust exact HTTP(S) origins only. Same-origin traffic needs no CORS grant."""
+    origins = set()
+    for raw in [os.getenv("APP_ORIGIN", ""), *os.getenv("CORS_ORIGINS", "").split(",")]:
+        origin = raw.strip().rstrip("/")
+        if not origin or "*" in origin or any(c.isspace() for c in origin):
+            continue
+        try:
+            url = urlsplit(origin)
+            if (url.scheme in {"http", "https"} and url.hostname and "@" not in url.netloc
+                    and not url.path and not url.query and not url.fragment and "\\" not in origin):
+                port = url.port
+                host = f"[{url.hostname}]" if ":" in url.hostname else url.hostname
+                default_port = 443 if url.scheme == "https" else 80
+                suffix = f":{port}" if port is not None and port != default_port else ""
+                origins.add(f"{url.scheme}://{host}{suffix}")
+        except ValueError:
+            continue
+    return sorted(origins)
+
+
 _load_dotenv()
+BROWSER_ORIGINS = browser_origins()
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR.parent / 'data' / 'tablesense.db'}")
 AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() == "true"
 JWT_SECRET = os.getenv("JWT_SECRET", "change-me-in-production")

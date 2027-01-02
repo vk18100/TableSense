@@ -7,7 +7,7 @@ from datetime import timedelta
 from pydantic import BaseModel, Field
 
 from fastapi import (
-    Depends, FastAPI, HTTPException, Query, Request,
+    APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response,
     WebSocket, WebSocketDisconnect
 )
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,7 +28,8 @@ from .security import (
 
 from .accounts import router as accounts_router
 from .workspaces import router as workspace_router, signup_allowed
-from .recovery import router as recovery_router
+from .recovery import RecoveryRoute, router as recovery_router
+from .rate_limits import reserve_login, login_succeeded
 from .camera_routes import router as camera_router
 from .oauth import router as oauth_router
 MANAGER = require_role("manager")
@@ -124,9 +125,9 @@ app.include_router(recovery_router)
 app.include_router(oauth_router)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("CORS_ORIGINS", "*").split(","),
-    allow_methods=["*"],
-    allow_headers=["*"]
+    allow_origins=config.BROWSER_ORIGINS,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"]
 )
 
 
@@ -142,19 +143,32 @@ def health():
     }
 
 
-@app.post("/api/login")
-def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+# Reuse the credential-safe validation response used by password recovery.
+login_router = APIRouter(route_class=RecoveryRoute)
+_DUMMY_PASSWORD_HASH = "00" * 16 + "$" + "00" * 32
+
+
+@login_router.post("/api/login")
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
     username = body.username.strip()
+    client = request.client.host if request.client else "unknown"
+    client_key = reserve_login(db, username, client)
     u = db.scalar(select(User).where(User.username == username))
     if not u and "@" in username:
         u = db.scalar(select(User).where(User.username == username.lower()))
     device = request.headers.get("user-agent", "")[:300]
-    if not u or u.disabled or not verify_password(body.password, u.password_hash):
+    valid = verify_password(body.password, u.password_hash if u else _DUMMY_PASSWORD_HASH)
+    if not u or u.disabled or not valid:
         if u:
             record_activity(db, u.id, "LOGIN_FAILED", device)
             db.commit()
         raise HTTPException(401, "Wrong username or password")
+    login_succeeded(db, username, client_key)
     return {"token": issue_session(db, u, device), **identity(db, u)}
+
+
+app.include_router(login_router)
 
 
 @app.get("/api/me")
@@ -551,15 +565,44 @@ def push_subscribe(
 
 # ---------- websocket ----------
 
+WS_AUTH_TIMEOUT = 5
+
+
 @app.websocket("/ws")
-async def ws_endpoint(ws: WebSocket, token: str | None = None):
-    user = (decode_token(token) if token else None) if config.AUTH_ENABLED else {
-        "username": "dev", "role": "manager", "restaurant_id": LEGACY}
-    if not user:
+async def ws_endpoint(ws: WebSocket):
+    origin = ws.headers.get("origin")
+    scheme = "https" if ws.url.scheme == "wss" else "http"
+    same_origin = f"{scheme}://{ws.url.netloc}"
+    if origin is not None and origin != same_origin and origin not in config.BROWSER_ORIGINS:
+        await ws.close(code=4403)
+        return
+    if "token" in ws.query_params:
         await ws.close(code=4401)
         return
 
-    await hub.connect(ws, user, token)
+    await ws.accept()
+    token = None
+    if config.AUTH_ENABLED:
+        # Keep bearer tokens out of access logs and enforce a short authentication deadline.
+        try:
+            frame = await asyncio.wait_for(ws.receive(), timeout=WS_AUTH_TIMEOUT)
+        except asyncio.TimeoutError:
+            await ws.close(code=4408)
+            return
+        if frame["type"] == "websocket.disconnect":
+            return
+        token = frame.get("text")
+        if not token or len(token) > 4096:
+            await ws.close(code=4401)
+            return
+        user = await asyncio.to_thread(decode_token, token)
+        if not user:
+            await ws.close(code=4401)
+            return
+    else:
+        user = {"username": "dev", "role": "manager", "restaurant_id": LEGACY}
+
+    hub.connect(ws, user, token)
 
     try:
         with SessionLocal() as db:

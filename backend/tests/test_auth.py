@@ -89,13 +89,13 @@ def test_auth_roles_and_ingest_key(tmp_path):
             assert t02["state"] == "READY"
             assert t02["assigned_waiter"] is None
 
-            try:
-                with c.websocket_connect("/ws"):
-                    raise AssertionError("unauthenticated websocket should be refused")
-            except Exception:
-                pass
+            with c.websocket_connect("/ws") as ws:
+                ws.send_text("invalid")
+                closed = ws.receive()
+                assert closed["type"] == "websocket.close" and closed["code"] == 4401
 
-            with c.websocket_connect(f"/ws?token={m['token']}") as ws:
+            with c.websocket_connect("/ws") as ws:
+                ws.send_text(m["token"])
                 assert ws.receive_json()["type"] == "tables"
         """
     )

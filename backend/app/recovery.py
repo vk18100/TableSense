@@ -8,8 +8,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import delete, select, update
-from sqlalchemy.dialects.postgresql import insert as postgres_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from . import config, recovery_mail
@@ -17,6 +15,7 @@ from .account_models import PasswordReset, RecoveryQuota
 from .accounts import device, revoke_all
 from .db import SessionLocal, get_db
 from .models import User
+from .rate_limits import clear_account_limit, take_slot
 from .security import hash_password, now_utc, record_activity, verify_password
 
 CODE_MINUTES = 10
@@ -52,26 +51,12 @@ def recipient(user: User) -> str:
         address = config.WAITER_RECOVERY_EMAIL
     else:
         address = user.username
-    return address if recovery_mail.MAILBOX.fullmatch(address) else ""
+    return address if recovery_mail.valid_mailbox(address) else ""
 
 
 def proof(user: User, nonce: str, purpose: str, value: str) -> str:
     # A password or recovery mailbox change invalidates outstanding proofs.
     return digest(purpose, str(user.id), user.password_hash, recipient(user), nonce, value)
-
-
-def take_slot(db: Session, key: str, limit: int, seconds: int) -> bool:
-    """Reserve one slot atomically across app workers on either supported database."""
-    now = now_utc()
-    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
-    db.execute(delete(RecoveryQuota).where(RecoveryQuota.key == key, RecoveryQuota.expires_at <= now))
-    statement = insert(RecoveryQuota).values(key=key, count=1, expires_at=now + timedelta(seconds=seconds))
-    reserve = statement.on_conflict_do_update(
-        index_elements=[RecoveryQuota.key], set_={"count": RecoveryQuota.count + 1},
-        where=RecoveryQuota.count < limit,
-    )
-    # INSERT rowcount can be unknown. Only a successful reservation returns a row.
-    return db.scalar(reserve.returning(RecoveryQuota.count)) is not None
 
 
 def guard(request: Request, response: Response, db: Session = Depends(get_db)):
@@ -197,6 +182,7 @@ def reset_password(body: NewPassword, request: Request, tasks: BackgroundTasks,
     ).values(password_hash=password_hash))
     if changed.rowcount != 1:
         raise HTTPException(400, INVALID_TICKET)
+    clear_account_limit(db, user.username)
     revoke_all(db, user.id)
     record_activity(db, user.id, "PASSWORD_RESET", device(request))
     db.commit()

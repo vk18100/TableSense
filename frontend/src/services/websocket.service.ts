@@ -1,4 +1,7 @@
 ﻿import { getToken } from "./api";
+import { authenticateSocket, buildWebSocketUrl } from "./liveSocket";
+
+export { buildWebSocketUrl } from "./liveSocket";
 
 import {
   WEBSOCKET_CONFIG,
@@ -12,68 +15,6 @@ import type {
   WebSocketConnectionInfo,
   WebSocketMessage,
 } from "../types/websocket.types";
-
-
-// Build the existing backend WebSocket URL.
-// Use the Vite proxy by default.
-
-export function buildWebSocketUrl(
-  customUrl?: string,
-  token?: string | null
-): string {
-  const url = new URL(
-    customUrl || WEBSOCKET_CONFIG.path,
-    window.location.origin
-  );
-
-  if (url.protocol === "http:") {
-    url.protocol = "ws:";
-  }
-
-  if (url.protocol === "https:") {
-    url.protocol = "wss:";
-  }
-
-  if (
-    url.protocol !== "ws:" &&
-    url.protocol !== "wss:"
-  ) {
-    throw new Error(
-      "Invalid WebSocket protocol."
-    );
-  }
-
-  const expectedProtocol =
-    window.location.protocol === "https:"
-      ? "wss:"
-      : "ws:";
-
-  // Prevent sending the session token to an
-  // unexpected external server.
-  if (
-    url.host !== window.location.host ||
-    url.protocol !== expectedProtocol
-  ) {
-    throw new Error(
-      "WebSocket must use the application origin."
-    );
-  }
-
-  if (url.username || url.password) {
-    throw new Error(
-      "WebSocket URL must not contain credentials."
-    );
-  }
-
-  url.hash = "";
-  url.searchParams.delete("token");
-
-  if (token) {
-    url.searchParams.set("token", token);
-  }
-
-  return url.toString();
-}
 
 
 // Keep invalid timer settings from creating
@@ -184,6 +125,7 @@ export class WebSocketService {
   isConnected(): boolean {
     return (
       this.active &&
+      this.connection.connected &&
       this.socket?.readyState === WebSocket.OPEN
     );
   }
@@ -234,16 +176,14 @@ export class WebSocketService {
     const generation = ++this.generation;
 
     let url: string;
+    let token: string | null;
 
     try {
-      const token = this.options.getToken
+      token = this.options.getToken
         ? this.options.getToken()
         : getToken();
 
-      url = buildWebSocketUrl(
-        this.options.url,
-        token
-      );
+      url = buildWebSocketUrl(this.options.url);
     } catch {
       this.active = false;
 
@@ -280,9 +220,12 @@ export class WebSocketService {
     );
 
 
-    // Connection established.
-
+    let ready = false;
     socket.onopen = () => {
+      if (this.isCurrentSocket(socket, generation)) authenticateSocket(socket, token);
+    };
+
+    const authenticated = () => {
       if (
         !this.isCurrentSocket(
           socket,
@@ -351,6 +294,12 @@ export class WebSocketService {
         );
 
         return;
+      }
+
+      if (!ready) {
+        ready = true;
+        authenticated();
+        if (!this.isCurrentSocket(socket, generation)) return;
       }
 
       this.updateConnection({
@@ -554,8 +503,7 @@ export class WebSocketService {
   }
 
 
-  // Prevent a stalled connection attempt from
-  // remaining in CONNECTING indefinitely.
+  // Keep the deadline active until the first authenticated update.
 
   private startConnectionTimeout(
     socket: WebSocket,
@@ -572,13 +520,6 @@ export class WebSocketService {
             socket,
             generation
           )
-        ) {
-          return;
-        }
-
-        if (
-          socket.readyState !==
-          WebSocket.CONNECTING
         ) {
           return;
         }

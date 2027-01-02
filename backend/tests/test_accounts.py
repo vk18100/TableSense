@@ -47,7 +47,8 @@ with TestClient(app) as c:
     assert c.get('/api/me',headers=n).status_code == 401
     n = login('new@example.com','new-password-123')
     from starlette.websockets import WebSocketDisconnect
-    with c.websocket_connect('/ws?token='+n['Authorization'].split()[1]) as ws:
+    with c.websocket_connect('/ws') as ws:
+        ws.send_text(n['Authorization'].split()[1])
         assert ws.receive_json()['type'] == 'tables'
         assert ws.receive_json()['type'] == 'alerts'
         assert c.post('/api/account/sessions/revoke-all',headers=n).status_code == 200

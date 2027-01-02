@@ -377,7 +377,7 @@ TableSense/
 ### Prerequisites
 
 Python 3.11 or later
-Node.js 20 or later
+Node.js 20.19+ (20.x) or 22.12+
 npm
 Git
 Webcam or restaurant video for real monitoring
