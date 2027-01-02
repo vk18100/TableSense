@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { expireSession, getToken } from "./api";
 import { useAuth } from "./auth";
 
+import { authenticateSocket, buildWebSocketUrl } from "./services/liveSocket";
 import { tableService } from "./services/table.service";
 
 import {
@@ -61,28 +62,6 @@ const LiveContext = createContext<LiveContextValue>({
 
 export function useLive(): LiveContextValue {
   return useContext(LiveContext);
-}
-
-
-// Build the original backend WebSocket URL.
-// Keep authentication tokens on the same origin.
-
-function getWebSocketUrl(token: string): string {
-  const url = new URL(
-    WEBSOCKET_CONFIG.path,
-    window.location.origin
-  );
-
-  url.protocol =
-    window.location.protocol === "https:"
-      ? "wss:"
-      : "ws:";
-
-  if (token) {
-    url.searchParams.set("token", token);
-  }
-
-  return url.toString();
 }
 
 
@@ -718,7 +697,7 @@ export function LiveProvider({
 
       try {
         current = new WebSocket(
-          getWebSocketUrl(token)
+          buildWebSocketUrl()
         );
       } catch {
         updateConnection("error", {
@@ -735,10 +714,7 @@ export function LiveProvider({
 
       connectionTimer = window.setTimeout(
         () => {
-          if (
-            isCurrentSocket(current) &&
-            current.readyState === WebSocket.CONNECTING
-          ) {
+          if (isCurrentSocket(current)) {
             closeSocket();
 
             updateConnection("error", {
@@ -755,26 +731,10 @@ export function LiveProvider({
       );
 
 
+      let ready = false;
       current.onopen = () => {
-        if (!isCurrentSocket(current)) {
-          return;
-        }
-
-        clearConnectionTimer();
-
-        reconnectAttempts = 0;
-
-        updateConnection("connected", {
-          lastConnectedAt: now(),
-
-          error: null,
-
-          closeCode: null,
-        });
-
-        startHeartbeat(current);
+        if (isCurrentSocket(current)) authenticateSocket(current, token);
       };
-
 
       current.onmessage = (event) => {
         if (!isCurrentSocket(current)) {
@@ -800,6 +760,18 @@ export function LiveProvider({
 
         const timestamp = now();
 
+        // A transport connection alone does not mean authentication succeeded.
+        if (!ready) {
+          ready = true;
+          clearConnectionTimer();
+          reconnectAttempts = 0;
+          updateConnection("connected", {
+            lastConnectedAt: timestamp,
+            error: null,
+            closeCode: null,
+          });
+          startHeartbeat(current);
+        }
 
         if (message.type === "tables") {
           tableVersion++;

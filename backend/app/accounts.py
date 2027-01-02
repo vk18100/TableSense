@@ -14,7 +14,6 @@ from .account_models import AccountProfile, AccountActivity, AccountSession, Sta
 from .security import current_user, hash_password, verify_password, now_utc, record_activity
 
 router = APIRouter(prefix="/api")
-EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 
 class ProfileBody(BaseModel):
     full_name: str = Field(max_length=100)
@@ -69,7 +68,7 @@ def profile(user=Depends(account), db=Depends(get_db)):
 @router.put("/profile")
 def save_profile(body: ProfileBody, request: Request, user=Depends(account), db=Depends(get_db)):
     fields = {key: value.strip() for key, value in body.model_dump().items()}
-    if fields["email"] and not EMAIL.fullmatch(fields["email"]):
+    if fields["email"] and not recovery_mail.valid_mailbox(fields["email"]):
         raise HTTPException(422, "Invalid contact email")
     if fields["phone"] and not re.fullmatch(r"[+0-9() -]{7,25}", fields["phone"]):
         raise HTTPException(422, "Invalid phone number")
@@ -176,7 +175,7 @@ def invitation(request: Request, user=Depends(account), db=Depends(get_db)):
 def register(body: RegisterBody, request: Request, db=Depends(get_db)):
     enabled()
     email = body.username.strip().lower()
-    if not EMAIL.fullmatch(email):
+    if not recovery_mail.valid_mailbox(email):
         raise HTTPException(422, "Invalid email")
     if recovery_mail.configured() or len(body.invite_code.strip()) == 24:
         from .workspaces import accept_invite

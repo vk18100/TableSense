@@ -75,7 +75,7 @@ export function Login() {
         setInvalid("password");
         setError("Check your username and password and try again.");
       } else if (err instanceof ApiError && err.status === 429) {
-        setError("Too many attempts. Wait a moment and try again.");
+        setError("Too many attempts. Please wait five minutes before trying again.");
       } else if (err instanceof ApiError) {
         setError("Can’t reach TableSense. Check your connection and retry.");
       } else {

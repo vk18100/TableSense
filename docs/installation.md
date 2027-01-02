@@ -10,7 +10,7 @@ troubleshoot TableSense in a local development environment.
 | Software | Requirement |
 |---|---|
 | Python | 3.11+ |
-| Node.js | 20+ |
+| Node.js | 20.19+ (20.x) or 22.12+ |
 | npm | Compatible with Node.js |
 | Git | Installed |
 | Docker Desktop | Optional |
@@ -151,6 +151,23 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 Generate separate values for JWT_SECRET and INGEST_API_KEY.
 
 Never commit generated credentials to GitHub.
+
+### Sign-in and live updates
+
+Set `APP_ORIGIN` to the public site origin, including `https://`. Leave `CORS_ORIGINS` empty
+for a single site. For a separate dashboard, list only the exact extra origins, separated
+by commas. Wildcards are ignored. Use a trusted proxy that preserves the host and scheme.
+The Vite dev server listens on localhost by default.
+
+Sign-in uses a five-minute window. It allows five failed attempts per account and 60
+per client address. A successful login clears that account's failure count, and
+a verified password reset clears the account limit. Configure the server to trust
+forwarding headers only from your reverse proxy.
+
+For authenticated dashboards, connect to `/ws` over WSS and send the bearer token as
+the first text frame within five seconds, without a Bearer prefix. Refresh existing
+tabs after deploying this update. Camera agents continue using their own authorization
+header. Existing connection keys keep working.
 
 ## 6. Google OAuth Configuration
 

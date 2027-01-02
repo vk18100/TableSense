@@ -14,9 +14,9 @@ npm ci
 cd ..
 ```
 
-1. Double-click **Test Cameras.cmd**, or run `python -m camera_agent.local_demo`. The launcher rebuilds `frontend/dist` and starts the API on an available loopback port with a temporary SQLite database.
+1. Double-click **Test Cameras.cmd**, or run `python -m camera_agent.local_demo`. Choose a temporary practice password when prompted. Input is hidden. Use a different password from your live account. The launcher rebuilds `frontend/dist` and starts the API on an available loopback port with a temporary SQLite database.
 2. Choose **1** for `data/raw/restaurant_demo.mp4`, **2** for a local webcam, **3** for a private RTSP address or **4** for another local recording. Enter a complete, working camera address on this PC only. Use a restricted viewing account. The prompt hides the address.
-3. Use the temporary manager credentials displayed in the terminal. Leave the window open. Select **Cameras → Add camera → Save camera → Open preview**.
+3. Sign in as `manager` with your practice password. Leave the window open. Select **Cameras → Add camera → Save camera → Open preview**.
 4. Choose **Map zones**. For the original restaurant demo, select **Use demo zones**. Check all six tables, DOOR and QUEUE against the paused frame and save. The preset comes from `vision/zones_restaurant_seating_v2.json` with near-duplicate closing points removed. For another view, click three or more corners per zone. Use Undo point and Clear zone to correct the outline. Import a matching TableSense JSON if you already have one.
 5. Choose **Start detection → Start AI**. Check **Update the local practice floor** to exercise Live Floor and queue changes in this temporary session. The configured detector needs the trusted local weights in `vision/config.yaml` (normally `yolo11s.pt` at the project root). Preview works without weights.
 6. Select **Stop** on Cameras before switching. Press Ctrl+C in the terminal to end practice. Practice profiles, zones, passwords and events are temporary. Your normal database and project .env are left alone.

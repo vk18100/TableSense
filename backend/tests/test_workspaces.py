@@ -134,7 +134,8 @@ def exercise(client, mail):
         alerts_for(db).evaluate(db)
     assert get("alerts", a) and not get("alerts", b)
     assert get("alerts", w) == []
-    with client.websocket_connect("/ws?token=" + w["Authorization"][7:]) as socket:
+    with client.websocket_connect("/ws") as socket:
+        socket.send_text(w["Authorization"][7:])
         assert socket.receive_json()["data"] == []
         assert socket.receive_json()["data"] == []
         request("POST", "tables/T01/assign", manager, {"waiter_username": waiter["username"]})

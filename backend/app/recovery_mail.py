@@ -1,15 +1,32 @@
 """Send recovery messages without logging addresses, codes or provider responses."""
 import logging
 import os
-import re
+import string
 
 import httpx
 
 from . import config
 
 logger = logging.getLogger(__name__)
-# Accept a single mailbox only. A profile field must never become a recipient list.
-MAILBOX = re.compile(r"[a-zA-Z0-9_+.'%-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+")
+
+_LETTERS_DIGITS = frozenset(string.ascii_letters + string.digits)
+_LOCAL = _LETTERS_DIGITS.union("_+.'%-")
+_LABEL = _LETTERS_DIGITS.union("-")
+
+
+def valid_mailbox(value: str) -> bool:
+    """Check one mailbox in a bounded pass, including addresses with a +tag."""
+    if not 3 <= len(value) <= 254:
+        return False
+    local, _, domain = value.partition("@")
+    if (not 1 <= len(local) <= 64 or local.startswith(".") or local.endswith(".")
+            or ".." in local or not _LOCAL.issuperset(local)):
+        return False
+    labels = domain.split(".")
+    return len(labels) >= 2 and all(
+        1 <= len(label) <= 63 and not label.startswith("-") and not label.endswith("-")
+        and _LABEL.issuperset(label) for label in labels
+    )
 
 
 def _sending_key() -> str:
@@ -26,12 +43,12 @@ def configured() -> bool:
         config.AUTH_ENABLED and os.getenv("CAMERA_LOCAL_DEMO") != "1"
         and len(config.PASSWORD_RESET_SECRET.strip()) >= 32
         and key and key.isascii() and key.isprintable()
-        and MAILBOX.fullmatch(config.RESET_EMAIL_FROM)
+        and valid_mailbox(config.RESET_EMAIL_FROM)
     )
 
 
 def send_email(recipient: str, subject: str, text: str) -> None:
-    if not configured() or not MAILBOX.fullmatch(recipient):
+    if not configured() or not valid_mailbox(recipient):
         return
     key = _sending_key()
     if config.EMAIL_PROVIDER == "brevo":

@@ -1,5 +1,7 @@
 """Restaurant scoping for authenticated requests, camera agents and existing data."""
 import hashlib
+import hmac
+import secrets
 
 from sqlalchemy import inspect, select, text
 
@@ -26,8 +28,26 @@ def scope(db) -> int:
     return rid
 
 
-def key_hash(secret: str) -> str:
-    return hashlib.sha256(secret.encode()).hexdigest()
+def connection_tag(key: str, kind: str) -> str:
+    """Verify a random 256-bit connection key against a purpose-specific HMAC."""
+    return hmac.digest(key.encode(), f"tablesense:{kind}:v2".encode(), "sha256").hex()
+
+
+def new_connection_key(kind: str) -> tuple[str, str]:
+    key = f"ts_{kind}_" + secrets.token_urlsafe(32)
+    return key, connection_tag(key, kind)
+
+
+def connection_owner(db, key: str, kind: str):
+    column = {"agent": Restaurant.agent_hash, "ingest": Restaurant.ingest_hash}[kind]
+    if key.startswith(f"ts_{kind}_") and len(key) > 43:
+        tag = connection_tag(key, kind)
+    elif len(key) == 43:
+        # Read-only compatibility for previously issued token_urlsafe(32) keys.
+        tag = hashlib.sha256(key.encode()).hexdigest()
+    else:
+        return None
+    return db.scalar(select(Restaurant.id).where(column == tag))
 
 
 def initialize_schema(engine):

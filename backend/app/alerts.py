@@ -33,8 +33,8 @@ class Hub:
     def __init__(self):
         self.clients = {}
 
-    async def connect(self, ws, user, token):
-        await ws.accept()
+    def connect(self, ws, user, token):
+        # Only authenticated connections may join a restaurant's broadcast list.
         self.clients[ws] = (user, token)
 
     def disconnect(self, ws):

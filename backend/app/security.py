@@ -13,7 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from . import config
 from .db import SessionLocal, get_db
-from .tenancy import bind, key_hash, LEGACY
+from .tenancy import bind, connection_owner, LEGACY
 from .models import Restaurant, User
 from .account_models import AccountSession, AccountActivity
 from sqlalchemy import select
@@ -155,7 +155,7 @@ def check_ingest_key(x_api_key: str | None = Header(None), db=Depends(get_db)):
         bind(db, LEGACY)
         return
     if x_api_key:
-        target = db.scalar(select(Restaurant.id).where(Restaurant.ingest_hash == key_hash(x_api_key)))
+        target = connection_owner(db, x_api_key, "ingest")
         if target and config.AUTH_ENABLED:
             bind(db, target)
             return

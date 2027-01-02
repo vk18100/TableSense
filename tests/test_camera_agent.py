@@ -15,6 +15,19 @@ from vision import detect
 from vision.detect import Detections
 
 
+def test_practice_password_is_never_printed(capsys, monkeypatch):
+    import secrets
+    from camera_agent import local_demo
+
+    chosen = secrets.token_urlsafe(18)
+    answers = iter(["short", chosen, "mismatch", chosen, chosen])
+    monkeypatch.setattr(local_demo.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(local_demo.getpass, "getpass", lambda prompt: next(answers))
+    assert local_demo.practice_password() == chosen
+    captured = capsys.readouterr()
+    assert chosen not in captured.out + captured.err
+
+
 def test_approved_sources_only(tmp_path):
     local = "rtsp://user:password@example.invalid/stream"
     demo = tmp_path / "data/raw/restaurant_demo.mp4"

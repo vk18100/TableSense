@@ -20,7 +20,7 @@ from . import config
 from .alerts import hub, snapshot_message
 from .db import Base, SessionLocal, get_db
 from .live import apply_event, layout, store, store_for, utcnow
-from .tenancy import LEGACY, scope, bind, key_hash
+from .tenancy import LEGACY, scope, bind, connection_owner
 from .models import Restaurant, RestaurantRow
 from .schemas import EventIn
 from .security import bearer_scheme, decode_token, require_role
@@ -204,7 +204,7 @@ def agent_restaurant(ws):
         return None
     key = auth[7:]
     with SessionLocal() as db:
-        rid = db.scalar(select(Restaurant.id).filter_by(agent_hash=key_hash(key)))
+        rid = connection_owner(db, key, "agent")
         if rid:
             return rid
         if agent_key() and hmac.compare_digest(key.encode(), agent_key().encode()):
