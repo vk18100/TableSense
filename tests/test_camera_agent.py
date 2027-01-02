@@ -28,6 +28,14 @@ def test_practice_password_is_never_printed(capsys, monkeypatch):
     assert chosen not in captured.out + captured.err
 
 
+def test_unattended_practice_setup_uses_disposable_credentials(tmp_path):
+    from camera_agent.local_demo import prepare
+
+    settings = prepare({}, tmp_path, 8080)
+    assert settings["MANAGER_PASSWORD"]
+    assert settings["MANAGER_PASSWORD"] != prepare({}, tmp_path, 8080)["MANAGER_PASSWORD"]
+
+
 def test_approved_sources_only(tmp_path):
     local = "rtsp://user:password@example.invalid/stream"
     demo = tmp_path / "data/raw/restaurant_demo.mp4"

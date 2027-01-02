@@ -24,7 +24,7 @@ def practice_password():
         print("Passwords must match and contain 8-128 characters. Try again.")
 
 
-def prepare(env, folder, port):
+def prepare(env, folder, port, *, manager_password=None):
     local = {k: v for k,v in env.items() if not k.startswith(("CAMERA_", "VITE_"))}
     url = f"http://127.0.0.1:{port}"
     local.update(
@@ -32,7 +32,7 @@ def prepare(env, folder, port):
         CAMERA_SERVER_URL=url, CAMERA_ALLOW_PUBLISH="1",
         CAMERA_AGENT_KEY=secrets.token_hex(32), INGEST_API_KEY=secrets.token_hex(32),
         DATABASE_URL="sqlite:///" + (folder / "practice.db").as_posix(),
-        JWT_SECRET=secrets.token_hex(64), MANAGER_PASSWORD=practice_password(),
+        JWT_SECRET=secrets.token_hex(64), MANAGER_PASSWORD=manager_password or secrets.token_urlsafe(24),
         WAITER_PASSWORD=secrets.token_urlsafe(24), APP_ORIGIN=url, CORS_ORIGINS=url,
         GOOGLE_CLIENT_ID="", GOOGLE_CLIENT_SECRET="", VAPID_PRIVATE_KEY="", VAPID_PUBLIC_KEY="",
         LAYOUT_FILE=str(ROOT / "backend/app/layout.json"), FORECAST_FILE=str(folder / "none.json"),
@@ -88,7 +88,7 @@ def main():
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
-        env = prepare(os.environ, Path(tmp), port)
+        env = prepare(os.environ, Path(tmp), port, manager_password=practice_password())
         server = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
              "--port", str(port), "--no-access-log", "--log-level", "warning"],
