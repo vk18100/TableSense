@@ -156,11 +156,12 @@ function normalizePath(pathname: string): string {
 }
 
 export function getNavigationGroups(
-  role?: UserRole | null
+  role?: UserRole | null,
+  isSuperAdmin = false
 ): NavigationGroup[] {
   if (!role) return [];
 
-  return navigationGroups
+  const groups = navigationGroups
     .map((group) => ({
       ...group,
       items: group.items.filter((item) =>
@@ -168,12 +169,25 @@ export function getNavigationGroups(
       ),
     }))
     .filter((group) => group.items.length > 0);
+
+  if (role === "manager" && isSuperAdmin) {
+    groups.push({
+      id: "platform",
+      title: "Platform",
+      items: [{
+        id: "administration", label: "Administration", path: "/admin",
+        icon: "security", roles: ["manager"],
+      }],
+    });
+  }
+  return groups;
 }
 
 export function getNavigationItems(
-  role?: UserRole | null
+  role?: UserRole | null,
+  isSuperAdmin = false
 ): NavigationItem[] {
-  return getNavigationGroups(role).flatMap(
+  return getNavigationGroups(role, isSuperAdmin).flatMap(
     (group) => group.items
   );
 }
@@ -195,11 +209,12 @@ export function getDefaultRoute(
 
 export function getNavigationItem(
   pathname: string,
-  role?: UserRole | null
+  role?: UserRole | null,
+  isSuperAdmin = false
 ): NavigationItem | undefined {
   const currentPath = normalizePath(pathname);
 
-  const items = getNavigationItems(role);
+  const items = getNavigationItems(role, isSuperAdmin);
 
   const exactMatch = items.find(
     (item) => normalizePath(item.path) === currentPath

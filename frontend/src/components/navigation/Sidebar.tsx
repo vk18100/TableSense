@@ -230,7 +230,7 @@ export function Sidebar({
 
   const isCollapsed = !mobile && (collapsed ?? localCollapsed);
 
-  const groups = getNavigationGroups(user?.role)
+  const groups = getNavigationGroups(user?.role, user?.is_super_admin)
     .map((group) => ({
       ...group,
       items: group.items.filter(
@@ -243,7 +243,7 @@ export function Sidebar({
   const username = user?.username?.trim() || "User";
 
   const roleLabel =
-    user?.role === "manager"
+    user?.is_super_admin ? "Super Admin" : user?.role === "manager"
       ? "Restaurant Manager"
       : user?.role === "waiter"
         ? "Waiter"

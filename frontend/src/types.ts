@@ -29,6 +29,7 @@ export interface User {
   restaurant_id?: number;
   restaurant_name?: string;
   is_owner?: boolean;
+  is_super_admin?: boolean;
 }
 
 

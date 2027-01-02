@@ -189,6 +189,27 @@ def station_for(rid: int):
     return _stations[rid]
 
 
+def online_restaurants():
+    connections = {LEGACY: station, **_stations}
+    return {rid for rid, agent in connections.items() if agent.socket is not None}
+
+
+async def disconnect_agent(rid):
+    agent = station if rid == LEGACY else _stations.get(rid)
+    if agent is None:
+        return
+    socket = agent.socket
+    agent.socket = None
+    agent.sources = {}
+    agent.can_publish = False
+    agent.reset()
+    if socket is not None:
+        try:
+            await socket.close(code=1008)
+        except (RuntimeError, WebSocketDisconnect, OSError):
+            pass
+
+
 def publishing_enabled(db):
     if scope(db) != LEGACY or config.INGEST_API_KEY:
         return True
@@ -209,7 +230,7 @@ def agent_restaurant(ws):
             return rid
         if agent_key() and hmac.compare_digest(key.encode(), agent_key().encode()):
             legacy = db.get(Restaurant, LEGACY)
-            if not legacy or not legacy.agent_hash:
+            if not legacy or (not legacy.agent_hash and not legacy.platform_suspended):
                 return LEGACY
     return None
 
@@ -367,6 +388,9 @@ async def publish(report, rid):
     if not report.events and (not queue_enabled or report.queue is None):
         return
     with SessionLocal() as db:
+        workspace = db.get(Restaurant, rid)
+        if workspace and workspace.platform_suspended:
+            return
         bind(db, rid)
         store = store_for(db)
         changed = queue_enabled and report.queue is not None and (

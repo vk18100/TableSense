@@ -26,7 +26,7 @@ function Navbar({
 
   if (!user) return null;
 
-  const navigationItems = getNavigationGroups(user.role)
+  const navigationItems = getNavigationGroups(user.role, user.is_super_admin)
     .flatMap((group) => group.items);
 
   const currentPage = navigationItems.find(
@@ -77,7 +77,7 @@ function Navbar({
         <div className="min-w-0">
 
           <p className="mb-1 mt-0 hidden truncate text-xs text-muted sm:block">
-            {user.restaurant_name || "Restaurant workspace"}
+            {currentPage?.id === "administration" ? "TableSense platform" : user.restaurant_name || "Restaurant workspace"}
           </p>
 
           <h1 className="m-0 truncate text-lg font-bold tracking-tight text-heading sm:text-xl">
@@ -147,7 +147,7 @@ function Navbar({
             </span>
 
             <span className="mt-1 block text-xs capitalize text-muted">
-              {user.is_owner ? "Owner" : user.role}
+              {user.is_super_admin ? "Super Admin" : user.is_owner ? "Owner" : user.role}
             </span>
 
           </span>

@@ -23,8 +23,8 @@ function isValidUser(value: unknown): value is User {
   );
 }
 
-function sessionUser({ username, role, restaurant_name, restaurant_id, is_owner }: User): User {
-  return { username, role, restaurant_name, restaurant_id, is_owner };
+function sessionUser({ username, role, restaurant_name, restaurant_id, is_owner, is_super_admin }: User): User {
+  return { username, role, restaurant_name, restaurant_id, is_owner, is_super_admin };
 }
 
 function AuthProvider({ children }: AuthProviderProps) {

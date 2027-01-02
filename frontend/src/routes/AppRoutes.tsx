@@ -22,6 +22,8 @@ const OAuthComplete = lazy(
   () => import("../pages/auth/OAuthComplete")
 );
 
+const Administration = lazy(() => import("../pages/Administration"));
+
 // Restaurant workspace
 const Overview = lazy(
   () => import("../pages/dashboard/Overview")
@@ -90,6 +92,7 @@ function HomeRoute() {
 
 
 export function AppRoutes() {
+  const { user } = useAuth();
   return (
     <ErrorBoundary>
       <Suspense fallback={<PageLoader />}>
@@ -127,6 +130,11 @@ export function AppRoutes() {
                 <Route
                   path="dashboard"
                   element={<Navigate to="/" replace />}
+                />
+
+                <Route path="admin" element={user?.is_super_admin
+                  ? <Administration />
+                  : <Navigate to="/unauthorized" replace />}
                 />
 
                 <Route path="floor" element={<LiveFloor />} />

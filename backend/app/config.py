@@ -44,6 +44,7 @@ def browser_origins():
 _load_dotenv()
 BROWSER_ORIGINS = browser_origins()
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR.parent / 'data' / 'tablesense.db'}")
+PLATFORM_ADMIN_ACCOUNT = os.getenv("PLATFORM_ADMIN_ACCOUNT", "").strip()
 AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() == "true"
 JWT_SECRET = os.getenv("JWT_SECRET", "change-me-in-production")
 INGEST_API_KEY = os.getenv("INGEST_API_KEY", "")            # empty = no key required

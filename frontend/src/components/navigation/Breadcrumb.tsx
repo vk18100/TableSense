@@ -23,7 +23,7 @@ export function Breadcrumb({ className = "" }: BreadcrumbProps) {
   const homePath = getDefaultRoute(user?.role);
   const normalizedHomePath = homePath.replace(/\/+$/, "") || "/";
 
-  const currentPage = getNavigationItem(currentPath, user?.role);
+  const currentPage = getNavigationItem(currentPath, user?.role, user?.is_super_admin);
   const homePage = getNavigationItem(normalizedHomePath, user?.role);
 
   const isHome = currentPath === normalizedHomePath;

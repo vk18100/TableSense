@@ -22,7 +22,7 @@ from .live import layout, store_for
 from .models import CleaningAssignment, Restaurant, User, Visit
 from .oauth_models import SocialIdentity
 from .recovery import RecoveryRoute, digest, take_slot
-from .security import hash_password, now_utc, record_activity, require_role
+from .security import suspended, hash_password, now_utc, record_activity, require_role
 from .tenancy import new_connection_key, scope
 
 router = APIRouter(prefix="/api", route_class=RecoveryRoute)
@@ -249,12 +249,12 @@ def accept_invite(db, email, password, code, request):
     if not invitation:
         raise HTTPException(400, "Invalid, expired or used invitation.")
     sender = db.get(User, invitation.sender_id)
-    if (not sender or sender.disabled or sender.restaurant_id != invitation.restaurant_id or
+    if (not sender or sender.disabled or suspended(db, sender) or sender.restaurant_id != invitation.restaurant_id or
             sender.role != "manager" or (invitation.role == "manager" and not sender.is_owner)):
         raise HTTPException(400, "This invitation is no longer active.")
     member = db.scalar(select(User).filter_by(username=email))
     if member:
-        if not member.disabled or member.restaurant_id != invitation.restaurant_id or member.is_owner:
+        if not member.disabled or member.platform_suspended or member.restaurant_id != invitation.restaurant_id or member.is_owner:
             raise HTTPException(409, "This email is already registered. Sign in or contact the owner.")
         if member.role == "manager" and not sender.is_owner:
             raise HTTPException(403, "Only the owner can restore this account.")
@@ -295,16 +295,24 @@ async def remove_member(member_id: int, user=Depends(manager), db: Session = Dep
         ((Invitation.restaurant_id == rid) & (Invitation.email == target.username))))
     db.execute(delete(StaffInvitation).filter_by(created_by=member_id))
     db.execute(delete(PasswordReset).filter_by(user_id=member_id))
-    db.execute(delete(CleaningAssignment).filter_by(restaurant_id=rid, waiter_username=target.username))
-    db.execute(update(Visit).filter_by(restaurant_id=rid, assigned_waiter=target.username, end=None)
-               .values(assigned_waiter=None, waiter_arrived_at=None))
+    release_assignments(db, rid, target.username)
     record_activity(db, member_id, "TEAM_ACCESS_REMOVED")
     db.commit()
+    await refresh_assignments(db, target.username)
+    return {"ok": True}
+
+
+def release_assignments(db, rid, username):
+    db.execute(delete(CleaningAssignment).filter_by(restaurant_id=rid, waiter_username=username))
+    db.execute(update(Visit).filter_by(restaurant_id=rid, assigned_waiter=username, end=None)
+               .values(assigned_waiter=None, waiter_arrived_at=None))
+
+
+async def refresh_assignments(db, username):
     for table in store_for(db).tables.values():
-        if table["assigned_waiter"] == target.username:
+        if table["assigned_waiter"] == username:
             table.update(assigned_waiter=None, waiter_arrived_at=None)
     await hub.broadcast(db, snapshot_message(db))
-    return {"ok": True}
 
 
 @router.post("/workspace/keys/{kind}")

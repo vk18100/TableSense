@@ -19,7 +19,7 @@ function PublicRoute({ children }: PublicRouteProps) {
   if (user) {
     // Only return to a known page that this role can open.
     const from = state?.from;
-    const page = getNavigationItems(user.role).find(item => item.path === from?.pathname);
+    const page = getNavigationItems(user.role, user.is_super_admin).find(item => item.path === from?.pathname);
     const destination = page ? {
       pathname: page.path,
       search: typeof from.search === "string" && from.search.startsWith("?") ? from.search : "",
